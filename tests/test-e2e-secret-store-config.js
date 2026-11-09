@@ -6,12 +6,12 @@ const { resolveE2eSecretStore } = require('../backend/runtime/e2e-secret-store-c
 const base = {
   NODE_ENV: 'test', ROTAMOTO_E2E_CAMPAIGN: '0243', ROTAMOTO_E2E_RUNTIME_ROLE: 'rotamoto_e2e_app',
   E2E_RUNTIME_DATABASE_URL: 'postgresql://rotamoto_e2e_app@127.0.0.1:5432/rotamoto_e2e',
-  ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: '/private/e2e/keystore',
-  ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE: '/private/e2e/keys/master.key'
+  ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: `${process.cwd()}/.rotamoto-private/e2e/keystore`,
+  ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE: `${process.cwd()}/.rotamoto-private/e2e/keys/master.key`
 };
 
 assert.deepEqual(resolveE2eSecretStore(base), {
-  directory: '/private/e2e/keystore', masterKeyFile: '/private/e2e/keys/master.key'
+  directory: `${process.cwd()}/.rotamoto-private/e2e/keystore`, masterKeyFile: `${process.cwd()}/.rotamoto-private/e2e/keys/master.key`
 });
 assert.equal(resolveE2eSecretStore({}), null);
 for (const override of [
@@ -23,7 +23,9 @@ for (const override of [
   { ROTAMOTO_SECRET_STORE_DIRECTORY: '/private/official/keystore' },
   { ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE: undefined },
   { ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: 'relative/keystore' },
-  { ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: `${process.cwd()}/.secret-store` }
+  { ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: `${process.cwd()}/.secret-store` },
+  { ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: `${process.cwd()}/.rotamoto-private/other/keystore` },
+  { ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE: `${process.cwd()}/.rotamoto-private/e2e/other.key` }
 ]) {
   assert.throws(() => resolveE2eSecretStore({ ...base, ...override }), { code: 'E2E_SECRET_STORE_CONFIGURATION_INVALID' });
 }

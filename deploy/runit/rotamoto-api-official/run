@@ -2,7 +2,7 @@
 set -eu
 umask 077
 
-ENV_FILE="$HOME/rotamoto-data/official-api/runtime.env"
+ENV_FILE="$HOME/projetos/repos/rota-moto-restaurante/.rotamoto-private/official-api/runtime.env"
 [ -f "$ENV_FILE" ] && [ ! -L "$ENV_FILE" ] || exit 111
 [ "$(stat -c '%u' "$ENV_FILE")" = "$(id -u)" ] || exit 111
 case "$(stat -c '%a' "$ENV_FILE")" in 400|600) ;; *) exit 111 ;; esac
@@ -26,4 +26,9 @@ exec "$PREFIX/bin/env" -i \
   HOME="$HOME" PREFIX="$PREFIX" PATH="$PREFIX/bin" TMPDIR="$PREFIX/tmp" PGPASSFILE="$HOME/.pgpass" \
   NODE_ENV="$NODE_ENV" HOST="$HOST" PORT="$PORT" DATABASE_URL="$DATABASE_URL" \
   ALLOWED_HOSTS="$ALLOWED_HOSTS" ALLOWED_ORIGINS="$ALLOWED_ORIGINS" \
-  "$ROTAMOTO_NODE_BINARY" server.js
+  ROTAMOTO_OPERATOR_SETTINGS_FILE="$ROTAMOTO_OPERATOR_SETTINGS_FILE" \
+  ROTAMOTO_OPERATOR_SMTP_PASSWORD_REF_FILE="$ROTAMOTO_OPERATOR_SMTP_PASSWORD_REF_FILE" \
+  ROTAMOTO_SECRET_STORE_DIRECTORY="$ROTAMOTO_SECRET_STORE_DIRECTORY" \
+  ROTAMOTO_SECRET_MASTER_KEY_FILE="$ROTAMOTO_SECRET_MASTER_KEY_FILE" \
+  ROTAMOTO_OPERATOR_AUDIT_LOG="$ROTAMOTO_OPERATOR_AUDIT_LOG" \
+  "$ROTAMOTO_NODE_BINARY" scripts/official-api-runtime.js

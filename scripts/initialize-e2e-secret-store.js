@@ -37,7 +37,10 @@ async function main() {
   try { answer = await readLine.question(`Confirme digitando exatamente: ${CONFIRMATION}\n> `); }
   finally { readLine.close(); }
   if (answer !== CONFIRMATION) { const error = new Error('Confirmação local não reconhecida.'); error.code = 'E2E_SECRET_STORE_CONFIRMATION_REQUIRED'; throw error; }
-  const privateRoot = path.join(require('node:os').homedir(), 'rotamoto-data');
+  const repositoryRoot = path.resolve(__dirname, '..');
+  const localPrivateRoot = path.join(repositoryRoot, '.rotamoto-private');
+  const privateRoot = store.directory.startsWith(`${localPrivateRoot}${path.sep}`) && store.masterKeyFile.startsWith(`${localPrivateRoot}${path.sep}`)
+    ? localPrivateRoot : path.join(require('node:os').homedir(), 'rotamoto-data');
   await ensurePrivateDirectory(privateRoot, path.dirname(store.masterKeyFile));
   await ensurePrivateDirectory(privateRoot, path.dirname(store.directory));
   try {

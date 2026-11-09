@@ -16,6 +16,10 @@ function inside(parent, candidate) {
   return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative));
 }
 
+function allowedRepositoryStore(candidate, repositoryRoot, suffix) {
+  return path.resolve(candidate) === path.join(path.resolve(repositoryRoot), '.rotamoto-private', 'e2e', suffix);
+}
+
 function resolveE2eSecretStore(env = process.env, { repositoryRoot = path.resolve(__dirname, '../..') } = {}) {
   const directory = env.ROTAMOTO_E2E_SECRET_STORE_DIRECTORY || null;
   const masterKeyFile = env.ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE || null;
@@ -24,7 +28,8 @@ function resolveE2eSecretStore(env = process.env, { repositoryRoot = path.resolv
       env.ROTAMOTO_E2E_RUNTIME_ROLE !== 'rotamoto_e2e_app' || env.DATABASE_URL || env.MIGRATOR_DATABASE_URL ||
       env.ROTAMOTO_SECRET_PROVIDER_MODULE || env.ROTAMOTO_SECRET_STORE_DIRECTORY || env.ROTAMOTO_SECRET_MASTER_KEY_FILE ||
       !path.isAbsolute(directory) || !path.isAbsolute(masterKeyFile) ||
-      inside(repositoryRoot, directory) || inside(repositoryRoot, masterKeyFile)) throw configurationError();
+      (inside(repositoryRoot, directory) && !allowedRepositoryStore(directory, repositoryRoot, 'keystore')) ||
+      (inside(repositoryRoot, masterKeyFile) && !allowedRepositoryStore(masterKeyFile, repositoryRoot, path.join('keys', 'master.key')))) throw configurationError();
   let database;
   try { database = new URL(env.E2E_RUNTIME_DATABASE_URL || ''); } catch (_) { throw configurationError(); }
   const hostname = database.hostname.toLowerCase();

@@ -1,0 +1,27 @@
+#!/data/data/com.termux/files/usr/bin/sh
+set -eu
+umask 077
+
+APP_ROOT="$HOME/projetos/repos/rota-moto-restaurante"
+PRIVATE_ROOT="$APP_ROOT/.rotamoto-private/e2e"
+cd "$APP_ROOT"
+
+exec env -i \
+  HOME="$HOME" \
+  PREFIX="$PREFIX" \
+  PATH="$PREFIX/bin" \
+  TMPDIR="$PREFIX/tmp" \
+  PGPASSFILE="$HOME/.pgpass" \
+  NODE_ENV=test \
+  HOST=127.0.0.1 \
+  PORT=8787 \
+  ROTAMOTO_E2E_RUNTIME_ROLE=rotamoto_e2e_app \
+  E2E_RUNTIME_DATABASE_URL=postgresql://rotamoto_e2e_app@127.0.0.1:5432/rotamoto_e2e \
+  ALLOWED_HOSTS=localhost,127.0.0.1 \
+  ALLOWED_ORIGINS=http://127.0.0.1:8083,http://127.0.0.1:8084 \
+  ROTAMOTO_E2E_CAMPAIGN=0243 \
+  ROTAMOTO_E2E_SECRET_STORE_DIRECTORY="$PRIVATE_ROOT/keystore" \
+  ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE="$PRIVATE_ROOT/keys/master.key" \
+  ROTAMOTO_DELIVERY_QR_SIGNING_KEY_REF=local-v1:25715ebc-90c5-45b0-9852-7db784e1f02f \
+  ROTAMOTO_DELIVERY_QR_KEY_ID=e2e-recovery-20261109 \
+  "$PREFIX/bin/node" server.js
