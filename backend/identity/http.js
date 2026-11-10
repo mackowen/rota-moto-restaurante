@@ -318,7 +318,7 @@ function createIdentityHttpHandler({ identityService, rateLimiter = createRateLi
           smtpTransportConfigured: deployment?.smtpTransportConfigured === true,
           invitationDeliveryConfigured: deployment?.invitationDeliveryConfigured === true,
           localOnlyBootstrapAvailable: deployment?.localOnlyBootstrapAvailable === true
-        } });
+        }, target: deployment?.bootstrapTarget === 'e2e' ? 'e2e' : 'official' });
         return true;
       }
 

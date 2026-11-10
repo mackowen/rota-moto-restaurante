@@ -10,7 +10,7 @@ async function main() {
   const handler = createIdentityHttpHandler({ identityService: { async getBootstrapStatus() {
     return { state, checks: { schema: true, pricing: true } };
   } }, bootstrapReadiness: () => ({ mfaKeystoreConfigured: true, smtpTransportConfigured: false,
-    invitationDeliveryConfigured: true, localOnlyBootstrapAvailable: false }) });
+    invitationDeliveryConfigured: true, localOnlyBootstrapAvailable: false, bootstrapTarget: 'e2e' }) });
   const server = http.createServer(async (req, res) => { if (!await handler(req, res)) { res.writeHead(404); res.end(); } });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -24,6 +24,7 @@ async function main() {
       assert.deepEqual(body.checks, { databaseAndMigrations: true, pricingConfigurationAvailable: true,
         mfaKeystoreConfigured: true, smtpTransportConfigured: false, invitationDeliveryConfigured: true,
         localOnlyBootstrapAvailable: false });
+      assert.equal(body.target, 'e2e', 'public status identifies only the non-secret bootstrap target');
       assert.equal(Object.keys(body).some(key => /secret|token|founderId|userId|companyId/iu.test(key)), false,
         'public readiness does not reveal secret or identity material');
     }

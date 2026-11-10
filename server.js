@@ -168,8 +168,9 @@ async function authorizeInitialBootstrap({action,context}){
     !['127.0.0.1','::1','localhost'].includes(originHost)||
     typeof capability!=='string'||!/^[A-Za-z0-9_-]{43}$/u.test(capability))
     throw new Error('Local one-time deployment authorization required.');
-  const localOnlyEnabled=process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto';
-  if(context?.requestedLocalOnly===true&&!isLocalOnlyBootstrapRequest(req,{enabled:localOnlyEnabled,databaseName:CONFIG.databaseName}))
+  const e2eBootstrapEnabled=CONFIG.nodeEnv==='test'&&CONFIG.databaseName==='rotamoto_e2e'&&process.env.ROTAMOTO_E2E_CAMPAIGN==='0243';
+  const localOnlyEnabled=(process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto')||e2eBootstrapEnabled;
+  if(context?.requestedLocalOnly===true&&!isLocalOnlyBootstrapRequest(req,{enabled:localOnlyEnabled,databaseName:CONFIG.databaseName,e2eCampaign:e2eBootstrapEnabled?'0243':null}))
     throw new Error('Loopback-only installation mode unavailable.');
   return {actorRef:'local-deployment-operator',localOnly:context?.requestedLocalOnly===true,
     bootstrapCapabilityDigest:crypto.createHash('sha256').update(capability,'utf8').digest()};
@@ -177,9 +178,11 @@ async function authorizeInitialBootstrap({action,context}){
 const identityService=createIdentityService({pool:identityPool,authorizeProvisioner:authorizeInitialBootstrap,
   requireBootstrapAuthorization:true,emailProvider,mfaProvider,secretProvider});
 const bootstrapReadiness=async req=>{
-  const localOnlyEnabled=process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto';
+  const e2eBootstrapEnabled=CONFIG.nodeEnv==='test'&&CONFIG.databaseName==='rotamoto_e2e'&&process.env.ROTAMOTO_E2E_CAMPAIGN==='0243';
+  const localOnlyEnabled=(process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto')||e2eBootstrapEnabled;
   const result={mfaKeystoreConfigured:false,smtpTransportConfigured:false,invitationDeliveryConfigured:false,
-    localOnlyBootstrapAvailable:isLocalOnlyBootstrapRequest(req,{enabled:localOnlyEnabled,databaseName:CONFIG.databaseName})};
+    bootstrapTarget:e2eBootstrapEnabled?'e2e':'official',
+    localOnlyBootstrapAvailable:isLocalOnlyBootstrapRequest(req,{enabled:localOnlyEnabled,databaseName:CONFIG.databaseName,e2eCampaign:e2eBootstrapEnabled?'0243':null})};
   if(!secretProvider)return result;
   try{
     const secrets=await secretProvider;

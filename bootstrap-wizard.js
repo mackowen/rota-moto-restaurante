@@ -12,6 +12,7 @@
   const idempotencyKey = 'rotamoto.bootstrap.operation.v1';
   const smtpAttemptStateKey = 'rotamoto.bootstrap.smtp-attempt.v1';
   const operatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run bootstrap:prepare-browser';
+  const e2eOperatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run bootstrap:prepare-browser:e2e';
   const api = '/api';
   const steps = ['Diagnóstico', 'Administrador', 'Restaurante', 'Operação', 'Entregas', 'E-mail e notificações', 'Revisão', 'Finalização'];
   const template = {
@@ -20,7 +21,7 @@
     round: false, roundTo: '0.01', ranges: [{ from: '0', to: '', value: '' }], repasseMode: '', repassePercent: ''
   };
   let data = { ...template };
-  let diagnostics = { state: 'checking', health: false, checks: {}, error: '' };
+  let diagnostics = { state: 'checking', health: false, checks: {}, target: 'unknown', error: '' };
   let capability = '';
   let smtpDraft = { provider: 'gmail', senderEmail: '', senderName: 'RotaMoto', host: 'smtp.gmail.com', port: '465',
     tlsMode: 'tls', authMethod: 'password', username: '', password: '', testRecipient: '', publicBaseUrl: '', reuseStoredCredential: false };
@@ -84,7 +85,7 @@
   }
 
   async function diagnose() {
-    diagnostics = { state: 'checking', health: false, checks: {}, error: '' };
+    diagnostics = { state: 'checking', health: false, checks: {}, target: 'unknown', error: '' };
     render();
     try {
       const [health, bootstrap] = await Promise.all([
@@ -94,8 +95,9 @@
         }),
         fetchJson('/identity/bootstrap/status')
       ]);
-      diagnostics = { state: bootstrap.state || 'not_ready', health: health.ok,
+      diagnostics = { state: bootstrap.state || 'not_ready', health: health.ok, target: bootstrap.target === 'e2e' ? 'e2e' : 'official',
         checks: bootstrap.checks || {}, error: health.ok ? '' : 'A API ainda não confirmou a conexão e o schema necessários.' };
+      if (diagnostics.target === 'e2e' && diagnostics.checks.localOnlyBootstrapAvailable === true) localOnlyMode = true;
       smtpConfigurationSaved = diagnostics.checks.invitationDeliveryConfigured === true;
       smtpTransportSaved = diagnostics.checks.smtpTransportConfigured === true;
     } catch (error) {
@@ -127,6 +129,10 @@
     if (diagnostics.state === 'complete') return `<section class="bootstrap-notice bootstrap-notice--success"><h2>Instalação já concluída</h2><p>O assistente de primeira instalação está bloqueado. Entre pela tela normal para acessar o sistema.</p><a class="bootstrap-link-button" href="/">Ir para o acesso</a></section>`;
     if (diagnostics.state === 'pending_owner_activation' || diagnostics.state === 'pending_owner_mfa') return `<section class="bootstrap-notice"><h2>Ativação do titular em andamento</h2><p>${diagnostics.state === 'pending_owner_activation' ? 'A empresa e o convite inicial foram registrados. O titular precisa abrir o convite local ou recebido por e-mail, definir a senha e depois entrar para configurar o MFA obrigatório.' : 'O convite já foi aceito. O titular precisa entrar e confirmar o novo autenticador para concluir o primeiro acesso privilegiado.'}</p><a class="bootstrap-link-button" href="/">Abrir o acesso</a></section>`;
     if (diagnostics.state === 'unavailable') return `<section class="bootstrap-notice bootstrap-notice--warning"><h2>Primeira instalação indisponível</h2><p>Este ambiente já tem uma instalação, uma reserva ou dados de identidade. O assistente não pode iniciar outra instalação.</p><a class="bootstrap-link-button" href="/">Voltar ao acesso</a></section>`;
+    if (diagnostics.target === 'e2e') {
+      const ready = canBeginSetupFlow() && diagnostics.checks.localOnlyBootstrapAvailable === true;
+      return `<section class="bootstrap-diagnostic"><div><h2>Bootstrap do ambiente E2E</h2><p>Esta página usa o banco de testes <code>rotamoto_e2e</code>. O comando abaixo emite uma autorização de uso único somente para esse banco; ele não acessa o banco oficial.</p></div><ul class="bootstrap-checks">${checkGroup('Obrigatório para iniciar', [checkRow('API e PostgreSQL', diagnostics.health), checkRow('Schema e migrations', diagnostics.checks.databaseAndMigrations), checkRow('Keystore de MFA', diagnostics.checks.mfaKeystoreConfigured), checkRow('Acesso local ao bootstrap E2E', diagnostics.checks.localOnlyBootstrapAvailable)])}</ul>${ready ? `<div class="bootstrap-command"><code>${escapeHtml(e2eOperatorCommand)}</code><button type="button" class="bootstrap-secondary-button" data-copy-bootstrap-command>Copiar comando E2E</button></div><p class="bootstrap-note">Execute o comando copiado no Termux local. Depois cole a autorização emitida na etapa Administrador desta página. A instalação E2E usa ativação local e não envia email.</p>` : `<p class="bootstrap-inline-error" role="alert">O bootstrap E2E ainda não está pronto para este acesso local. Nenhuma autorização foi emitida.</p>`}</section>`;
+    }
     return `<section class="bootstrap-diagnostic"><div><h2>Antes de começar</h2><p>O assistente separa o que bloqueia a instalação das opções que podem ser configuradas agora ou depois.</p></div>
       <ul class="bootstrap-checks">${checkGroup('Obrigatório para iniciar', [checkRow('API e PostgreSQL', diagnostics.health), checkRow('Schema e migrations', diagnostics.checks.databaseAndMigrations), checkRow('Keystore de MFA', diagnostics.checks.mfaKeystoreConfigured, 'Obrigatório para proteger o autenticador do titular.')])}${checkGroup('Avisos e opções', [checkRow('Transporte SMTP', diagnostics.checks.smtpTransportConfigured, 'Pendente não impede instalação local: configure SMTP na etapa de e-mail quando desejar.'), checkRow('Convites externos por e-mail', diagnostics.checks.invitationDeliveryConfigured, 'Exigem SMTP funcional e URL HTTPS pública acessível aos titulares.'), checkRow('Instalação local-only', diagnostics.checks.localOnlyBootstrapAvailable, 'Loopback significa o próprio dispositivo. LAN são outros dispositivos da rede e não recebe esta autorização; acesso público exige HTTPS e URL pública.')])}</ul>
       ${diagnostics.error ? `<p class="bootstrap-inline-error" role="alert">${escapeHtml(diagnostics.error)}</p>` : ''}
@@ -402,6 +408,11 @@
   }
 
   function renderProgress() {
+    if (diagnostics.target === 'e2e') {
+      $('[data-progress]').innerHTML = '<li class="bootstrap-progress-step is-current" aria-label="Bootstrap E2E, estado atual" aria-current="step"><span aria-hidden="true">1</span><small aria-hidden="true">Bootstrap E2E</small></li>';
+      stepCount.textContent = 'Bootstrap E2E · autorização local';
+      return;
+    }
     $('[data-progress]').innerHTML = steps.map((label, index) => {
       const state = index === currentStep ? 'atual' : index < currentStep ? 'concluída' : 'pendente';
       return `<li class="bootstrap-progress-step ${index === currentStep ? 'is-current' : index < currentStep ? 'is-done' : ''}" aria-label="${label}, etapa ${index + 1} de ${steps.length}, ${state}" ${index === currentStep ? 'aria-current="step"' : ''}><span aria-hidden="true">${index < currentStep ? '✓' : index + 1}</span><small aria-hidden="true">${label}</small></li>`;
@@ -410,6 +421,7 @@
   }
 
   function renderActions() {
+    if (diagnostics.target === 'e2e') { actions.replaceChildren(); return; }
     if (diagnostics.state === 'complete' || diagnostics.state === 'unavailable' ||
         diagnostics.state === 'pending_owner_activation' || diagnostics.state === 'pending_owner_mfa') {
       actions.replaceChildren(); return;
@@ -622,12 +634,13 @@
     if (event.target.closest('[data-smtp-dismiss]')) { smtpStatus = { state: 'idle', message: '' }; render(); return; }
     if (event.target.closest('[data-copy-bootstrap-command]')) {
       const button = event.target.closest('[data-copy-bootstrap-command]');
+      const command = diagnostics.target === 'e2e' ? e2eOperatorCommand : operatorCommand;
       if (!navigator.clipboard?.writeText) {
         setMessage('Não foi possível copiar automaticamente. Selecione e copie o comando exibido.', 'error');
         return;
       }
       button.disabled = true;
-      navigator.clipboard.writeText(operatorCommand).then(() => {
+      navigator.clipboard.writeText(command).then(() => {
         setMessage('Comando copiado. Ele não contém a autorização; copie o código gerado no Termux separadamente.', 'success');
       }).catch(() => {
         setMessage('Não foi possível copiar automaticamente. Selecione e copie o comando exibido.', 'error');

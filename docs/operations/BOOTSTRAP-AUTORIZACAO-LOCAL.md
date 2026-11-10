@@ -12,7 +12,7 @@ Este procedimento prepara o Bootstrap web para uma única instalação inicial n
 
 ## Verificar os serviços
 
-No navegador local, abra `http://127.0.0.1:8083/bootstrap.html`. A etapa Diagnóstico consulta API, banco, migrations e keystore. A API oficial deve responder `ready` em `/health/ready`; o status de Bootstrap deve responder `state=ready`.
+No ambiente oficial, abra `http://127.0.0.1:8081/bootstrap.html`. A etapa Diagnóstico consulta API, banco, migrations e keystore. A API oficial em 8788 deve responder `ready` em `/health/ready`; o status de Bootstrap deve responder `state=ready`.
 
 SMTP pendente significa que o transporte não está configurado/testado. Ele pode ser configurado na etapa E-mail e notificações; não bloqueia o modo local-only. Convites enviados por e-mail exigem transporte SMTP funcional e uma URL pública HTTPS. Endereços loopback (`127.0.0.1`, `localhost`) só apontam para o próprio dispositivo. LAN alcança outros dispositivos da rede. A autorização de primeira instalação e o handoff local ficam limitados ao loopback; a rede local não é tratada como identidade do operador. O acesso público precisa de domínio/URL HTTPS e não é habilitado por esta autorização local.
 
@@ -43,7 +43,7 @@ Cole o código somente na página local de primeira instalação. Não o salve n
 
 ## Inserir e concluir a etapa 2
 
-1. Na página Bootstrap aberta em `127.0.0.1:8083`, avance do Diagnóstico para Administrador fundador.
+1. Na página Bootstrap oficial aberta em `127.0.0.1:8081`, avance do Diagnóstico para Administrador fundador.
 2. Informe o e-mail real do titular.
 3. Cole a autorização do terminal no campo **Autorização local de uso único**. O campo é mascarado; o valor não é persistido no rascunho do browser nem escrito em logs.
 4. Continue preenchendo as etapas do assistente. Voltar à etapa 2 mantém a autorização apenas na memória da página.
@@ -58,6 +58,12 @@ Cole o código somente na página local de primeira instalação. Não o salve n
 - **Keystore indisponível:** interrompa a instalação e corrija a configuração de secrets/MFA por operação administrativa. Não regenere, sobrescreva nem apague chaves como tentativa de recuperação.
 - **Banco já inicializado ou reservado:** o emissor não emite outro código. Reinstalação ou recuperação exige procedimento administrativo próprio e autorização explícita; não limpe latches nem dados.
 - **API ou schema indisponível:** corrija serviço/migrations antes de emitir; não reaplique migrations já registradas.
+
+## Bootstrap pelo ambiente E2E
+
+A página em `http://127.0.0.1:8083/bootstrap.html` usa exclusivamente o banco `rotamoto_e2e` pela API 8787. O comando copiado nessa página é `npm run bootstrap:prepare-browser:e2e`; ele define o ambiente E2E, valida o keystore privado E2E e só emite autorização para a role `rotamoto_e2e_app` no banco `rotamoto_e2e`. A confirmação local exigida é `PREPARAR PRIMEIRA INSTALACAO E2E`. Não use `npm run bootstrap:prepare-browser` nessa página: esse comando é estritamente oficial e aponta para `rotamoto`.
+
+O E2E aceita instalação local-only somente na campanha 0243 e por conexão loopback. Nenhum convite por email é enviado nesse caminho; o link de ativação é aberto localmente no navegador 8083. A autorização expira em dez minutos, é de uso único e não funciona na API oficial. O procedimento mantém a empresa/owner de teste no E2E até um reset administrativo explícito.
 
 ## Garantias e limites
 

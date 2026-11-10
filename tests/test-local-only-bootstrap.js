@@ -13,7 +13,13 @@ assert.equal(isLocalOnlyBootstrapRequest({ ...local, socket: { remoteAddress: '1
   'proxy headers cannot turn a LAN socket into loopback');
 assert.equal(isLocalOnlyBootstrapRequest({ ...local, headers: { origin: 'https://attacker.invalid', 'x-forwarded-for': '127.0.0.1' } }, options), false);
 assert.equal(isLocalOnlyBootstrapRequest(local, { ...options, enabled: false }), false, 'explicit disabled mode fails closed');
-assert.equal(isLocalOnlyBootstrapRequest(local, { ...options, databaseName: 'rotamoto_e2e' }), false, 'E2E identity cannot use official local installation mode');
+assert.equal(isLocalOnlyBootstrapRequest(local, { ...options, databaseName: 'rotamoto_e2e' }), false, 'E2E identity requires its explicit campaign gate');
+assert.equal(isLocalOnlyBootstrapRequest(local, { ...options, databaseName: 'rotamoto_e2e', e2eCampaign: '0243' }), true,
+  'only the designated E2E campaign can use loopback local-only bootstrap');
+assert.equal(isLocalOnlyBootstrapRequest({ ...local, socket: { remoteAddress: '192.168.1.20' } },
+  { ...options, databaseName: 'rotamoto_e2e', e2eCampaign: '0243' }), false, 'E2E local-only remains loopback-only');
+assert.equal(isLocalOnlyBootstrapRequest(local, { ...options, databaseName: 'rotamoto_e2e', e2eCampaign: '0242' }), false,
+  'other E2E campaigns cannot use local-only bootstrap');
 assert.equal(isLocalOnlyBootstrapRequest({ ...local, headers: {} }, options), false, 'missing Origin is rejected');
 assert.equal(isLocalOnlyBootstrapRequest({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: '127.0.0.1:8788' } }, options), true,
   'same-machine read-only status may identify loopback by Host when browsers omit Origin on GET');

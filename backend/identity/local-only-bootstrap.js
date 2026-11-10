@@ -2,8 +2,9 @@
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
-function isLocalOnlyBootstrapRequest(request, { enabled, databaseName } = {}) {
-  if (enabled !== true || databaseName !== 'rotamoto') return false;
+function isLocalOnlyBootstrapRequest(request, { enabled, databaseName, e2eCampaign } = {}) {
+  const supportedTarget = databaseName === 'rotamoto' || databaseName === 'rotamoto_e2e' && e2eCampaign === '0243';
+  if (enabled !== true || !supportedTarget) return false;
   const peer = String(request?.socket?.remoteAddress || '').replace(/^::ffff:/u, '').toLowerCase();
   if (!['127.0.0.1', '::1'].includes(peer)) return false;
   const rawOrigin = request?.headers?.origin;
