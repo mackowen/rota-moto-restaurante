@@ -14,6 +14,23 @@ const { appendOperatorAudit } = require('../backend/runtime/operator-audit');
 
 const CONFIRMATION = 'PREPARAR PRIMEIRA INSTALACAO E2E';
 
+function resolveE2eOperatorEnvironment(env = process.env, repositoryRoot = path.resolve(__dirname, '..')) {
+  const fixed = Object.freeze({
+    NODE_ENV: 'test',
+    ROTAMOTO_E2E_CAMPAIGN: '0243',
+    ROTAMOTO_E2E_RUNTIME_ROLE: 'rotamoto_e2e_app',
+    E2E_RUNTIME_DATABASE_URL: 'postgresql://rotamoto_e2e_app@127.0.0.1:5432/rotamoto_e2e',
+    ROTAMOTO_E2E_SECRET_STORE_DIRECTORY: path.join(repositoryRoot, '.rotamoto-private/e2e/keystore'),
+    ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE: path.join(repositoryRoot, '.rotamoto-private/e2e/keys/master.key')
+  });
+  for (const [key, value] of Object.entries(fixed)) {
+    if (env[key] !== undefined && env[key] !== value) {
+      throw safeError('E2E_BOOTSTRAP_TARGET_INVALID', 'O ambiente atual conflita com o destino E2E fixo do operador.');
+    }
+  }
+  return Object.freeze({ ...env, ...fixed });
+}
+
 function safeError(code, message, cause) {
   const error = Object.assign(new Error(message), { code });
   if (cause) error.cause = cause;
@@ -62,11 +79,13 @@ async function issueE2eBrowserBootstrapAuthorization(client, randomBytes = crypt
 
 async function main() {
   if (stdin.isTTY !== true || stdout.isTTY !== true || !isLocalTermuxOperator(process.platform, process.env) ||
-      !process.argv.includes('--confirm-environment=e2e') || !process.argv.includes('--confirm-database=rotamoto_e2e')) {
-    throw safeError('E2E_BOOTSTRAP_TTY_REQUIRED', 'Use o terminal local interativo do Termux e confirme o ambiente E2E e o banco rotamoto_e2e.');
+      process.argv.some(argument => argument.startsWith('--confirm-'))) {
+    throw safeError('E2E_BOOTSTRAP_TTY_REQUIRED', 'Use o comando oficial no terminal local interativo do Termux; o ambiente E2E e o banco são fixados pelo operador.');
   }
-  const target = resolveE2eBootstrapTarget(process.env);
-  const store = resolveE2eSecretStore(process.env);
+  const operatorEnv = resolveE2eOperatorEnvironment(process.env);
+  const repositoryRoot = path.resolve(__dirname, '..');
+  const target = resolveE2eBootstrapTarget(operatorEnv);
+  const store = resolveE2eSecretStore(operatorEnv, { repositoryRoot });
   if (!store) throw safeError('E2E_SECRET_STORE_CONFIGURATION_INVALID', 'Keystore privado E2E obrigatório.');
 
   const terminal = readline.createInterface({ input: stdin, output: stdout });
@@ -111,9 +130,11 @@ async function main() {
       }
       throw safeError('E2E_BOOTSTRAP_AUDIT_UNAVAILABLE', 'A auditoria local E2E falhou; a autorização foi consumida.', error);
     }
-    stdout.write('\nAutorização E2E (válida por 10 minutos; uso único; destino rotamoto_e2e):\n');
+    stdout.write('\nAutorização de bootstrap E2E\n');
+    stdout.write('Destino: rotamoto_e2e · validade: 10 minutos · uso único\n\n');
     stdout.write(`${issued.capability.toString('base64url')}\n\n`);
-    stdout.write('Use somente no Bootstrap aberto em http://127.0.0.1:8083. Esta autorização não altera o banco oficial.\n');
+    stdout.write('Cole o código no campo de autorização da etapa Administrador em http://127.0.0.1:8083/bootstrap.html.\n');
+    stdout.write('Esta autorização não acessa nem altera o banco oficial.\n');
   } catch (error) {
     if (!committed) await client?.query('ROLLBACK').catch(() => {});
     throw error;
@@ -142,4 +163,5 @@ if (require.main === module) main().catch(error => {
   process.exitCode = 1;
 });
 
-module.exports = Object.freeze({ CONFIRMATION, e2eAuditFile, issueE2eBrowserBootstrapAuthorization, classify });
+module.exports = Object.freeze({ CONFIRMATION, e2eAuditFile, issueE2eBrowserBootstrapAuthorization,
+  resolveE2eOperatorEnvironment, classify });

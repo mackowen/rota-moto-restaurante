@@ -4,15 +4,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { issueE2eBrowserBootstrapAuthorization, CONFIRMATION } = require('../scripts/prepare-browser-bootstrap-e2e');
+const { issueE2eBrowserBootstrapAuthorization, resolveE2eOperatorEnvironment, CONFIRMATION } = require('../scripts/prepare-browser-bootstrap-e2e');
 
 const packageJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 const command = packageJson.scripts['bootstrap:prepare-browser:e2e'];
-assert.match(command, /E2E_RUNTIME_DATABASE_URL=postgresql:\/\/rotamoto_e2e_app@127\.0\.0\.1:5432\/rotamoto_e2e/u);
-assert.match(command, /--confirm-database=rotamoto_e2e/u);
-assert.match(command, /prepare-browser-bootstrap-e2e\.js/u);
-assert.match(command, /\.rotamoto-private\/e2e\/keystore/u);
+assert.equal(command, 'node scripts/prepare-browser-bootstrap-e2e.js', 'package command stays concise; fixed E2E config lives in the guarded CLI');
 assert.equal(CONFIRMATION, 'PREPARAR PRIMEIRA INSTALACAO E2E');
+const operatorEnv = resolveE2eOperatorEnvironment({}, '/repo/rota-moto-restaurante');
+assert.equal(operatorEnv.E2E_RUNTIME_DATABASE_URL, 'postgresql://rotamoto_e2e_app@127.0.0.1:5432/rotamoto_e2e');
+assert.equal(operatorEnv.ROTAMOTO_E2E_SECRET_STORE_DIRECTORY, '/repo/rota-moto-restaurante/.rotamoto-private/e2e/keystore');
+assert.throws(() => resolveE2eOperatorEnvironment({ E2E_RUNTIME_DATABASE_URL: 'postgresql://rotamoto_app@127.0.0.1:5432/rotamoto' }), { code: 'E2E_BOOTSTRAP_TARGET_INVALID' });
 
 async function main() {
   const commands = [];

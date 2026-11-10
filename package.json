@@ -33,7 +33,7 @@
     "operator": "node scripts/rotamoto-operator.js status",
     "bootstrap:owner": "node scripts/bootstrap-owner.js",
     "bootstrap:prepare-browser": "node scripts/prepare-browser-bootstrap.js --confirm-database=rotamoto",
-    "bootstrap:prepare-browser:e2e": "NODE_ENV=test ROTAMOTO_E2E_CAMPAIGN=0243 ROTAMOTO_E2E_RUNTIME_ROLE=rotamoto_e2e_app E2E_RUNTIME_DATABASE_URL=postgresql://rotamoto_e2e_app@127.0.0.1:5432/rotamoto_e2e ROTAMOTO_E2E_SECRET_STORE_DIRECTORY=\"$PWD/.rotamoto-private/e2e/keystore\" ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE=\"$PWD/.rotamoto-private/e2e/keys/master.key\" node scripts/prepare-browser-bootstrap-e2e.js --confirm-environment=e2e --confirm-database=rotamoto_e2e",
+    "bootstrap:prepare-browser:e2e": "node scripts/prepare-browser-bootstrap-e2e.js",
     "identity:mfa-recovery:owner": "node scripts/recover-owner-mfa.js",
     "test:mfa-recovery-cli": "node tests/test-mfa-recovery-cli.js",
     "test:identity-bootstrap-disposable": "node tests/test-identity-http-postgres.js && node tests/test-bootstrap-concurrency-postgres.js",

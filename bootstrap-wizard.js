@@ -11,8 +11,8 @@
   const storageKey = 'rotamoto.bootstrap.draft.v1';
   const idempotencyKey = 'rotamoto.bootstrap.operation.v1';
   const smtpAttemptStateKey = 'rotamoto.bootstrap.smtp-attempt.v1';
-  const operatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run bootstrap:prepare-browser';
-  const e2eOperatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run bootstrap:prepare-browser:e2e';
+  const operatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run --silent bootstrap:prepare-browser';
+  const e2eOperatorCommand = 'cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run --silent bootstrap:prepare-browser:e2e';
   const api = '/api';
   const steps = ['Diagnóstico', 'Administrador', 'Restaurante', 'Operação', 'Entregas', 'E-mail e notificações', 'Revisão', 'Finalização'];
   const template = {
