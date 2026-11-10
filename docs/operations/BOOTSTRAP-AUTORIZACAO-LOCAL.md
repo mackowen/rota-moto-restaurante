@@ -63,7 +63,7 @@ Cole o código somente na página local de primeira instalação. Não o salve n
 
 A página em `http://127.0.0.1:8083/bootstrap.html` usa exclusivamente o banco `rotamoto_e2e` pela API 8787. O comando copiado nessa página é `npm run --silent bootstrap:prepare-browser:e2e`; ele prepara internamente o ambiente fixo E2E, valida o keystore privado e só emite autorização para a role `rotamoto_e2e_app` no banco `rotamoto_e2e`. A confirmação local exigida é `PREPARAR PRIMEIRA INSTALACAO E2E`. Não use `npm run --silent bootstrap:prepare-browser` nessa página: esse comando é estritamente oficial e aponta para `rotamoto`.
 
-O E2E aceita instalação local-only somente na campanha 0243 e por conexão loopback. Nenhum convite por email é enviado nesse caminho; o link de ativação é aberto localmente no navegador 8083. A autorização expira em dez minutos, é de uso único e não funciona na API oficial. O procedimento mantém a empresa/owner de teste no E2E até um reset administrativo explícito.
+O E2E aceita instalação local-only somente na campanha 0243 e por conexão loopback. As rotas de configuração e teste de SMTP externo não são habilitadas na API E2E; a etapa de e-mail informa essa limitação e mantém a ativação local, sem chamadas a essas rotas. Para configurar SMTP externo, use o bootstrap oficial em 8081. Nenhum convite por email é enviado no caminho E2E; o link de ativação é aberto localmente no navegador 8083. A autorização expira em dez minutos, é de uso único e não funciona na API oficial. O procedimento mantém a empresa/owner de teste no E2E até um reset administrativo explícito.
 
 ## Garantias e limites
 

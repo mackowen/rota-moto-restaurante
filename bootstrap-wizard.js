@@ -193,6 +193,7 @@
   }
 
   function smtpMarkup() {
+    if (diagnostics.target === 'e2e') return `<section class="bootstrap-form-step bootstrap-smtp-step"><div><h2>E-mail e notificações</h2><p>O ambiente E2E não habilita a configuração de SMTP externo. Assim, ele não envia mensagens reais durante o bootstrap de testes.</p></div><div class="bootstrap-callout"><strong>Continue com ativação local</strong><span>A validação de parâmetros e o teste SMTP não estão disponíveis pela API E2E. O titular poderá ativar a conta pelo link local de uso único depois da revisão. Nenhum e-mail será enviado.</span></div></section>`;
     const note = smtpDraft.provider === 'gmail'
       ? 'Use uma senha de app gerada na Conta Google com a verificação em duas etapas ativa. Não use a senha normal da conta.'
       : smtpDraft.provider === 'microsoft365'
@@ -236,7 +237,7 @@
   }
 
   async function loadBootstrapSmtpStatus() {
-    if (smtpSetupStatusLoaded || currentStep !== 5 || !capability) return;
+    if (diagnostics.target === 'e2e' || smtpSetupStatusLoaded || currentStep !== 5 || !capability) return;
     smtpSetupStatusLoaded = true;
     const revision = smtpEditRevision;
     try {
@@ -253,6 +254,8 @@
   }
 
   function smtpFailureMessage(error, action) {
+    if (diagnostics.target === 'e2e' && error?.code === 'NOT_FOUND')
+      return 'A configuração SMTP externa não está disponível no ambiente E2E. Continue com a ativação local; nenhum e-mail foi enviado.';
     const messages = {
       ORIGIN_INVALID: 'A origem local foi rejeitada. Abra o Bootstrap em http://127.0.0.1:8083/bootstrap.html e tente novamente.',
       CSRF_INVALID: 'A validação de segurança da solicitação falhou. Recarregue o Bootstrap e repita a operação.',
