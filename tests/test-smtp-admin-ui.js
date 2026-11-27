@@ -14,4 +14,6 @@ assert.match(bootstrap, /diagnostics\.target === 'e2e'[\s\S]*window\.confirm\(`A
   'E2E sends require a clearly identified per-send operator confirmation');
 assert.match(bootstrap, /destinatário previamente autorizado no allowlist privado/u,
   'E2E panel explains recipient authorization requirements');
+assert.match(bootstrap, /Ativação local é o padrão; SMTP externo exige ativação privada explícita/u,
+  'E2E diagnostic describes the opt-in instead of claiming external SMTP is unavailable');
 console.log('SMTP admin settings UI: transport and external invitation readiness separated; public URL optional: PASS');
