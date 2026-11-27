@@ -13,8 +13,8 @@ const { loadSecretProvider } = require('../backend/runtime/secret-provider');
 const script = path.join(__dirname, '..', 'scripts', 'prepare-browser-bootstrap.js');
 const source = fs.readFileSync(script, 'utf8');
 const packageJson = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-assert.equal(packageJson.scripts['bootstrap:prepare-browser'], 'node scripts/prepare-browser-bootstrap.js --confirm-database=rotamoto',
-  'documented command must resolve to the official exact-target CLI');
+assert.equal(packageJson.scripts['bootstrap:prepare-browser'], 'node --env-file=.rotamoto-private/official-api/runtime.env scripts/prepare-browser-bootstrap.js --confirm-database=rotamoto',
+  'official CLI loads the same private runtime paths as the official API and remains pinned to rotamoto');
 assert.match(source, /PREPARAR PRIMEIRA INSTALACAO/u, 'operator must explicitly approve issuance');
 assert.match(source, /update\(encodedCapability, 'utf8'\)/u, 'stored authorization digest matches the exact Base64URL form validated by the API');
 assert.match(source, /now\(\)\+interval '10 minutes'/u, 'local authorization remains short lived');

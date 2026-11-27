@@ -104,7 +104,7 @@ async function main() {
     const result = await fetch(`http://127.0.0.1:${disabledServer.address().port}/api/identity/bootstrap/smtp/test`, {
       method: 'POST', headers: { Origin: `http://127.0.0.1:${disabledServer.address().port}`, 'Content-Type': 'application/json' }, body: '{}'
     });
-    assert.equal(result.status, 404, 'the E2E handler without the official SMTP setup service has no SMTP route');
+    assert.equal(result.status, 404, 'a runtime with external SMTP explicitly disabled has no SMTP setup route');
   } finally { await new Promise(resolve => disabledServer.close(resolve)); }
   console.log('Bootstrap SMTP HTTP authorization, origin, HTTP methods, safe responses, and E2E isolation: PASS');
 }

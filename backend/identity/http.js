@@ -203,6 +203,7 @@ function publicError(error) {
     BOOTSTRAP_NOT_AVAILABLE: 'A primeira instalação não está disponível neste ambiente.',
     BOOTSTRAP_STATE_INVALID: 'Não foi possível concluir a instalação com segurança. Procure o operador local.',
     EMAIL_PROVIDER_NOT_CONFIGURED: 'Entrega de email indisponível.',
+    SMTP_RECIPIENT_NOT_ALLOWED: 'Este destinatário não está autorizado para envios SMTP no ambiente E2E.',
     EMAIL_DELIVERY_FAILED: 'Entrega do convite indisponível.',
     INVITATION_LINKS_UNAVAILABLE: 'Envio de convites está desativado: configure uma URL pública HTTPS ou use a ativação local do primeiro titular.',
     AUTHENTICATION_REQUIRED: 'Entre na conta existente para aceitar o convite.',

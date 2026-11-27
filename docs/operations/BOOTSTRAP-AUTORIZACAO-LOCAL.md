@@ -21,7 +21,7 @@ SMTP pendente significa que o transporte não está configurado/testado. Ele pod
 Execute exatamente a partir do checkout Restaurante:
 
 ```sh
-cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run bootstrap:prepare-browser
+cd "$HOME/projetos/repos/rota-moto-restaurante" && npm run --silent bootstrap:prepare-browser
 ```
 
 O script npm expande para `node scripts/prepare-browser-bootstrap.js --confirm-database=rotamoto`. A verificação automatizada dos gates pode ser feita sem emissão usando `node tests/test-browser-bootstrap-cli.js`; ela não prepara uma autorização real.
@@ -63,7 +63,9 @@ Cole o código somente na página local de primeira instalação. Não o salve n
 
 A página em `http://127.0.0.1:8083/bootstrap.html` usa exclusivamente o banco `rotamoto_e2e` pela API 8787. O comando copiado nessa página é `npm run --silent bootstrap:prepare-browser:e2e`; ele prepara internamente o ambiente fixo E2E, valida o keystore privado e só emite autorização para a role `rotamoto_e2e_app` no banco `rotamoto_e2e`. A confirmação local exigida é `PREPARAR PRIMEIRA INSTALACAO E2E`. Não use `npm run --silent bootstrap:prepare-browser` nessa página: esse comando é estritamente oficial e aponta para `rotamoto`.
 
-O E2E aceita instalação local-only somente na campanha 0243 e por conexão loopback. As rotas de configuração e teste de SMTP externo não são habilitadas na API E2E; a etapa de e-mail informa essa limitação e mantém a ativação local, sem chamadas a essas rotas. Para configurar SMTP externo, use o bootstrap oficial em 8081. Nenhum convite por email é enviado no caminho E2E; o link de ativação é aberto localmente no navegador 8083. A autorização expira em dez minutos, é de uso único e não funciona na API oficial. O procedimento mantém a empresa/owner de teste no E2E até um reset administrativo explícito.
+O E2E aceita instalação local-only somente na campanha 0243 e por conexão loopback. SMTP externo é opcional e desativado por padrão. Para ativá-lo, crie `.rotamoto-private/e2e/smtp.env` com modo `600`, contendo `ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED=true` e `ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS=qa@example.test` (lista separada por vírgulas, somente destinatários de teste autorizados). Reinicie o serviço E2E. Credenciais SMTP são inseridas no painel e ficam no keystore E2E; não as coloque nesse arquivo, no Git, fixtures, logs ou relatórios. O painel identifica o ambiente, exige confirmação antes de cada teste e os e-mails levam o rótulo E2E. O servidor bloqueia qualquer destinatário fora do allowlist, inclusive convites e notificações. Validar parâmetros não envia mensagem; **Testar e-mail envia uma mensagem real**. A ativação local fica selecionada por padrão. SMTP E2E não usa a configuração do ambiente oficial. A autorização expira em dez minutos, é de uso único e não funciona na API oficial. O procedimento mantém a empresa/owner de teste no E2E até um reset administrativo explícito.
+
+O comando oficial carrega a configuração privada do próprio serviço em `.rotamoto-private/official-api/runtime.env`; com isso, o emissor e a API usam os mesmos caminhos oficiais de keystore, auditoria e banco. Não exporte as variáveis manualmente.
 
 ## Garantias e limites
 

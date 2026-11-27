@@ -153,8 +153,8 @@ async function main() {
     const diagnosticStat = await fs.stat(diagnosticFile);
     assert.equal(diagnosticStat.mode & 0o077, 0, 'raw SMTP diagnostics are private to the local operator');
     const diagnostic = await fs.readFile(diagnosticFile, 'utf8');
-    if (suffix === 'auth') assert.match(diagnostic, /credential detail secret/u);
-    if (suffix === 'timeout') assert.match(diagnostic, /connection detail secret/u);
+    assert.equal(diagnostic.includes('credential detail secret'), false, 'SMTP diagnostics omit raw authentication/provider details');
+    assert.equal(diagnostic.includes('connection detail secret'), false, 'SMTP diagnostics omit raw network details');
   }
   assert.equal(failureAudits.length, 4); assert(failureAudits.every(event => event.action === 'smtp.bootstrap_test.failed' && !('password' in event.details)))
   const acceptedAuditFailure = createSmtpConfigurationService({ pool: failurePool, secretProvider: secrets,
@@ -188,7 +188,46 @@ async function main() {
   const expired = createSmtpConfigurationService({ pool: expiredPool, secretProvider: secrets, configFile: path.join(identity, 'smtp-config.json'),
     resolveAddresses: async () => ['127.0.0.1'], transportFactory: () => { throw new Error('expired capability must not contact SMTP'); }, audit: async () => {} });
   await assert.rejects(expired.authorize(request, 'smtp.test'), { code: 'PROVISIONER_UNAUTHORIZED' }, 'expired authorization is rejected');
-  console.log('SMTP input/network guards, auth/timeout/recipient failure handling, authenticated encryption, legacy credential reuse, sanitized state, local authorization, and replay/concurrency guard: PASS');
+  const e2eIdentity = path.join(root, 'e2e');
+  const e2eKeys = path.join(e2eIdentity, 'keys');
+  const e2eStore = path.join(e2eIdentity, 'keystore');
+  await fs.mkdir(e2eKeys, { recursive: true, mode: 0o700 });
+  await fs.mkdir(e2eStore, { mode: 0o700 });
+  await initializeFileSecretStore({ directory: e2eStore, masterKeyFile: path.join(e2eKeys, 'master.key') });
+  const e2eSecrets = await createFileSecretProvider({ directory: e2eStore, masterKeyFile: path.join(e2eKeys, 'master.key') });
+  const e2ePool = { async query(sql) {
+    if (/current_database\(\)/u.test(sql)) return { rows: [{ database: 'rotamoto_e2e', role: 'rotamoto_app', session_role: 'rotamoto_e2e_app' }] };
+    if (/bootstrap_authorizations/u.test(sql)) return { rows: [{ ok: true }], rowCount: 1 };
+    if (/platform_admin_bootstrap_status/u.test(sql)) return { rows: [{ state: 'ready' }], rowCount: 1 };
+    if (/platform_admin_record_bootstrap_smtp_test/u.test(sql)) return { rows: [{ accepted: true }], rowCount: 1 };
+    throw new Error('unexpected E2E SMTP SQL');
+  } };
+  let e2eMessageSent = false;
+  const e2eService = createSmtpConfigurationService({ pool: e2ePool, secretProvider: e2eSecrets,
+    configFile: path.join(e2eIdentity, 'smtp-config.json'), target: 'e2e', allowedRecipients: ['qa@example.test', 'qa-owner@example.test'],
+    resolveAddresses: async () => ['8.8.8.8'],
+    transportFactory: () => ({ async verify() {}, async sendMail(message) { e2eMessageSent = true; return { accepted: [message.to] }; }, close() {} }),
+    audit: async () => {} });
+  const e2eRequest = { ...request, headers: { ...request.headers, origin: 'http://127.0.0.1:8083' } };
+  const e2eValidated = await e2eService.validate(settings);
+  assert.equal(e2eValidated.valid, true, 'E2E can validate external SMTP parameters using the injected test resolver');
+  const e2eTest = await e2eService.test(settings, e2eRequest, 'fded9e75-a513-48d6-a5a1-4f6eb2af4dda');
+  assert.equal(e2eTest.configurationSaved, true); assert.equal(e2eMessageSent, true);
+  await assert.rejects(e2eService.test({ ...settings, testRecipient: 'outside@example.test' }, e2eRequest,
+    'cced9e75-a513-48d6-a5a1-4f6eb2af4dda'), { code: 'SMTP_RECIPIENT_NOT_ALLOWED' }, 'E2E test send is blocked outside the allowlist');
+  await assert.rejects(e2eService.sendInvitation({ kind: 'owner_invitation', to: 'outside@example.test', token: 'opaque-test-token' }),
+    { code: 'SMTP_RECIPIENT_NOT_ALLOWED' }, 'all E2E invitation sends are blocked outside the allowlist');
+  const e2eConfigText = await fs.readFile(path.join(e2eIdentity, 'smtp-config.json'), 'utf8');
+  assert.equal(e2eConfigText.includes('test-secret-only'), false, 'E2E SMTP password is not stored in plaintext configuration');
+  const e2eConfig = JSON.parse(e2eConfigText);
+  assert.equal(await e2eSecrets.get(e2eConfig.passwordRef, { name: 'smtp/password', scope: 'installation' }), 'test-secret-only');
+  assert.equal((await e2eService.status()).environment, 'E2E');
+  assert.equal((await e2eService.status()).restrictedRecipients, true);
+  const officialTargetOnE2e = createSmtpConfigurationService({ pool: e2ePool, secretProvider: e2eSecrets,
+    configFile: path.join(e2eIdentity, 'wrong-target.json'), resolveAddresses: async () => ['8.8.8.8'], audit: async () => {} });
+  await assert.rejects(officialTargetOnE2e.authorize(e2eRequest, 'smtp.test'), { code: 'PROVISIONER_UNAUTHORIZED' },
+    'official SMTP setup cannot use the E2E database/session identity');
+  console.log('SMTP official/E2E identity isolation, local authorization, replay guard, encrypted persistence, and provider failures: PASS');
   await fs.rm(root, { recursive: true, force: true });
 }
 main().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

@@ -5,6 +5,7 @@
  */
 const http=require('node:http');
 const crypto=require('node:crypto');
+const path=require('node:path');
 const {URL}=require('node:url');
 const {createPool}=require('./backend/postgres/connection');
 const fs=require('node:fs');
@@ -45,6 +46,8 @@ const {backupWebProcessAllowed,parseGid}=require('./backend/runtime/backup-proce
 const {PROVIDERS}=require('./backend/integrations/registry');
 const {loadRuntimeConfig,hostAllowed,resolveClientAddress}=require('./backend/runtime/config');
 const {loadSecretProvider,loadLocalSecretProvider}=require('./backend/runtime/secret-provider');
+const {appendOperatorAudit}=require('./backend/runtime/operator-audit');
+const {resolveE2eSmtpPolicy}=require('./backend/identity/e2e-smtp-policy');
 const {resolveE2eSecretStore}=require('./backend/runtime/e2e-secret-store-config');
 const {gracefulShutdown}=require('./backend/runtime/lifecycle');
 const {createRuntimeMetrics,sanitizeLogPath}=require('./backend/runtime/metrics');
@@ -152,10 +155,25 @@ const resolvedSecretProvider=secretProvider?Object.freeze({
   put:(...args)=>Promise.resolve(secretProvider).then(provider=>provider.put(...args)),
   remove:(...args)=>Promise.resolve(secretProvider).then(provider=>provider.remove(...args))
 }):null;
-const smtpConfiguration=process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto'&&resolvedSecretProvider&&process.env.ROTAMOTO_SMTP_CONFIG_FILE
-  ?createSmtpConfigurationService({pool:identityPool,secretProvider:resolvedSecretProvider,configFile:process.env.ROTAMOTO_SMTP_CONFIG_FILE,existingConfig:CONFIG.smtp}):null;
+const officialSmtpEnabled=process.env.ROTAMOTO_OFFICIAL_OPERATOR_CONFIG==='true'&&CONFIG.databaseName==='rotamoto'&&resolvedSecretProvider&&process.env.ROTAMOTO_SMTP_CONFIG_FILE;
+const e2eSmtpRuntime=CONFIG.databaseName==='rotamoto_e2e';
+const e2eSmtpPolicy=resolveE2eSmtpPolicy({enabled:process.env.ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED,nodeEnv:CONFIG.nodeEnv,
+  databaseName:CONFIG.databaseName,databaseSessionUser:CONFIG.databaseSessionUser,runtimeRole:process.env.ROTAMOTO_E2E_RUNTIME_ROLE,
+  campaign:process.env.ROTAMOTO_E2E_CAMPAIGN,secretProviderAvailable:Boolean(resolvedSecretProvider),
+  allowedRecipients:process.env.ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS});
+const e2eSmtpEnabled=e2eSmtpPolicy.enabled;
+const e2ePrivateRoot=path.join(__dirname,'.rotamoto-private','e2e');
+const smtpConfiguration=officialSmtpEnabled
+  ?createSmtpConfigurationService({pool:identityPool,secretProvider:resolvedSecretProvider,configFile:process.env.ROTAMOTO_SMTP_CONFIG_FILE,
+    existingConfig:CONFIG.smtp,target:'official'})
+  :e2eSmtpEnabled?createSmtpConfigurationService({pool:identityPool,secretProvider:resolvedSecretProvider,
+    configFile:path.join(e2ePrivateRoot,'smtp-config.json'),existingConfig:null,target:'e2e',
+    diagnosticFile:path.join(e2ePrivateRoot,'audit','smtp-diagnostics.jsonl'),
+    allowedRecipients:e2eSmtpPolicy.allowedRecipients,
+    audit:(action,details)=>appendOperatorAudit(action,details,{file:path.join(e2ePrivateRoot,'audit','operator-audit.jsonl'),
+      actorRef:'operator:termux-e2e-bootstrap'})}):null;
 let smtpProviderPromise=null;
-const emailProvider=smtpConfiguration?{send:message=>smtpConfiguration.sendInvitation(message)}:CONFIG.smtp?.host?{async send(message){if(!smtpProviderPromise)smtpProviderPromise=(async()=>{const secrets=await secretProvider;if(!secrets)throw new Error('Secret provider indisponível.');const password=await secrets.get(CONFIG.smtp.passwordRef,{name:'smtp/password',scope:'installation'});return createSmtpMailProvider({...CONFIG.smtp,password})})();return (await smtpProviderPromise).send(message)}}:null;
+const emailProvider=smtpConfiguration?{send:message=>smtpConfiguration.sendInvitation(message)}:!e2eSmtpRuntime&&CONFIG.smtp?.host?{async send(message){if(!smtpProviderPromise)smtpProviderPromise=(async()=>{const secrets=await secretProvider;if(!secrets)throw new Error('Secret provider indisponível.');const password=await secrets.get(CONFIG.smtp.passwordRef,{name:'smtp/password',scope:'installation'});return createSmtpMailProvider({...CONFIG.smtp,password})})();return (await smtpProviderPromise).send(message)}}:null;
 let nativeMfaPromise=null;
 const mfaProvider=secretProvider?{async verify(input){if(!nativeMfaPromise)nativeMfaPromise=(async()=>createNativeMfaProvider({secretProvider:await secretProvider}))();return (await nativeMfaPromise).verify(input)}}:null;
 async function authorizeInitialBootstrap({action,context}){
@@ -189,6 +207,7 @@ const bootstrapReadiness=async req=>{
     result.mfaKeystoreConfigured=Boolean(secrets&&typeof secrets.get==='function'&&typeof secrets.put==='function'&&typeof secrets.remove==='function');
     if(smtpConfiguration){result.smtpTransportConfigured=result.mfaKeystoreConfigured&&await smtpConfiguration.transportReadiness();
       result.invitationDeliveryConfigured=result.mfaKeystoreConfigured&&await smtpConfiguration.readiness();return result}
+    if(e2eSmtpRuntime)return result;
     const smtp=CONFIG.smtp;
     if(result.mfaKeystoreConfigured&&smtp?.host&&smtp?.user&&smtp?.passwordRef&&smtp?.from&&smtp?.baseUrl&&
       Number.isInteger(smtp.port)&&smtp.port>=1&&smtp.port<=65535){

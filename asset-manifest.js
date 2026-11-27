@@ -2,7 +2,7 @@
 self.RotaMotoAssetManifest = Object.freeze({
   "appId": "restaurante",
   "cachePrefix": "rotamoto-restaurante-shell-",
-  "cacheName": "rotamoto-restaurante-shell-a0e7f0926722119b",
+  "cacheName": "rotamoto-restaurante-shell-0d4ef2e39d3a0319",
   "assets": [
     "./",
     "./index.html",
@@ -54,9 +54,9 @@ self.RotaMotoAssetManifest = Object.freeze({
     "./admin-form-dialog.js?v=f88137aac742bb55",
     "./identity-ui.js?v=b7b6f6a156f2508b",
     "./bootstrap-wizard.css?v=9d10733abd58c997",
-    "./bootstrap-wizard.js?v=96cd7c9c173b726c",
-    "bootstrap.html?v=d633547a5d9d385c",
-    "bootstrap-wizard.js?v=96cd7c9c173b726c",
+    "./bootstrap-wizard.js?v=463b3d9c100b6d62",
+    "bootstrap.html?v=c57aa648c334c027",
+    "bootstrap-wizard.js?v=463b3d9c100b6d62",
     "bootstrap-wizard.css?v=9d10733abd58c997",
     "vendor/maplibre/maplibre-gl-worker.js?v=5f1e2f0e1624082b",
     "./vendor/maplibre/maplibre-gl-worker.js?v=5f1e2f0e1624082b"

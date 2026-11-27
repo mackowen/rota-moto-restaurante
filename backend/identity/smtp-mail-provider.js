@@ -52,13 +52,15 @@ async function verifySmtpConnection(options) {
   const transport = createSmtpTransport(options);
   try { await transport.verify(); return true; } finally { transport.close(); }
 }
-function createSmtpMailProvider({ host, port, secure = false, requireTLS = true, user, password, from, baseUrl, resolveAddresses }) {
+function createSmtpMailProvider({ host, port, secure = false, requireTLS = true, user, password, from, baseUrl, resolveAddresses, environmentLabel = null }) {
   if (!from) throw new Error('Envio SMTP exige remetente.');
   const transport = createSmtpTransport({ host, port, secure, requireTLS, user, password, ...(resolveAddresses ? { resolveAddresses } : {}) });
+  const subject = value => `${environmentLabel ? `[${environmentLabel}] ` : ''}${value}`;
+  const body = value => `${environmentLabel ? `AMBIENTE ${environmentLabel} — mensagem de teste.\n\n` : ''}${value}`;
   const send = async message => {
     if (message.kind === 'account_activated') {
-      const result = await transport.sendMail({ from, to: message.to, subject: 'Conta RotaMoto ativada',
-        text: 'Sua conta RotaMoto foi ativada. Você já pode entrar no aplicativo com as credenciais que definiu durante a ativação.' });
+      const result = await transport.sendMail({ from, to: message.to, subject: subject('Conta RotaMoto ativada'),
+        text: body('Sua conta RotaMoto foi ativada. Você já pode entrar no aplicativo com as credenciais que definiu durante a ativação.') });
       return result.accepted?.some(address => address.toLowerCase() === message.to.toLowerCase()) === true;
     }
     if (!/^https:\/\//u.test(baseUrl || '')) throw new Error('Links de convite exigem uma URL pública HTTPS.');
@@ -67,8 +69,8 @@ function createSmtpMailProvider({ host, port, secure = false, requireTLS = true,
     const subjects = { owner_invitation: 'Convite para o RotaMoto', membership_invitation: 'Convite para o RotaMoto',
       email_verification: 'Confirme seu email no RotaMoto', password_recovery: 'Recuperação de acesso ao RotaMoto',
       mfa_recovery: 'Confirme a solicitação de recuperação de MFA do RotaMoto' };
-    const result = await transport.sendMail({ from, to: message.to, subject: subjects[message.kind],
-      text: `Use este link para concluir a solicitação: ${link.href}\n\nO link é de uso único e expira conforme a política da instalação.` });
+    const result = await transport.sendMail({ from, to: message.to, subject: subject(subjects[message.kind]),
+      text: body(`Use este link para concluir a solicitação: ${link.href}\n\nO link é de uso único e expira conforme a política da instalação.`) });
     return result.accepted?.some(address => address.toLowerCase() === message.to.toLowerCase()) === true;
   };
   const provider = createEmailDeliveryProvider(send);

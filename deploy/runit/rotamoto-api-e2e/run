@@ -4,6 +4,26 @@ umask 077
 
 APP_ROOT="$HOME/projetos/repos/rota-moto-restaurante"
 PRIVATE_ROOT="$APP_ROOT/.rotamoto-private/e2e"
+SMTP_ENV_FILE="$PRIVATE_ROOT/smtp.env"
+ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED=false
+ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS=
+if [ -e "$SMTP_ENV_FILE" ] || [ -L "$SMTP_ENV_FILE" ]; then
+  [ -f "$SMTP_ENV_FILE" ] && [ ! -L "$SMTP_ENV_FILE" ] || { echo 'Invalid private E2E SMTP settings file.' >&2; exit 1; }
+  [ "$(stat -c '%a' "$SMTP_ENV_FILE")" = 600 ] || { echo 'Private E2E SMTP settings must have mode 600.' >&2; exit 1; }
+  while IFS='=' read -r key value || [ -n "${key:-}" ]; do
+    case "$key" in
+      ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED) ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED="$value" ;;
+      ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS) ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS="$value" ;;
+      ''|'#'*) ;;
+      *) echo 'Unknown private E2E SMTP setting.' >&2; exit 1 ;;
+    esac
+  done < "$SMTP_ENV_FILE"
+fi
+[ "$ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED" = true ] || [ "$ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED" = false ] || { echo 'Invalid private E2E SMTP activation flag.' >&2; exit 1; }
+if [ "$ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED" = true ] && [ -z "$ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS" ]; then
+  echo 'E2E SMTP requires an authorized test-recipient allowlist.' >&2
+  exit 1
+fi
 cd "$APP_ROOT"
 
 exec env -i \
@@ -20,6 +40,8 @@ exec env -i \
   ALLOWED_HOSTS=localhost,127.0.0.1 \
   ALLOWED_ORIGINS=http://127.0.0.1:8083,http://127.0.0.1:8084 \
   ROTAMOTO_E2E_CAMPAIGN=0243 \
+  ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED="$ROTAMOTO_E2E_EXTERNAL_SMTP_ENABLED" \
+  ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS="$ROTAMOTO_E2E_SMTP_ALLOWED_RECIPIENTS" \
   ROTAMOTO_E2E_SECRET_STORE_DIRECTORY="$PRIVATE_ROOT/keystore" \
   ROTAMOTO_E2E_SECRET_MASTER_KEY_FILE="$PRIVATE_ROOT/keys/master.key" \
   ROTAMOTO_DELIVERY_QR_SIGNING_KEY_REF=local-v1:25715ebc-90c5-45b0-9852-7db784e1f02f \

@@ -14,6 +14,8 @@ async function main(){
   from:'RotaMoto <noreply@example.test>',baseUrl:'https://app.example.test/',resolveAddresses:async()=>['127.0.0.1']});
  const localNotificationProvider=createSmtpMailProvider({host:'127.0.0.1',port:server.address().port,secure:false,requireTLS:false,password:'test-only-unused',
   from:'RotaMoto <noreply@example.test>',resolveAddresses:async()=>['127.0.0.1']});
+ const e2eProvider=createSmtpMailProvider({host:'127.0.0.1',port:server.address().port,secure:false,requireTLS:false,password:'test-only-unused',
+  from:'RotaMoto <noreply@example.test>',baseUrl:'https://app.example.test/',environmentLabel:'E2E',resolveAddresses:async()=>['127.0.0.1']});
  try{
   assert.equal(await provider.verify(),true);
   await assert.rejects(()=>verifySmtpConnection({host:'127.0.0.1',port:server.address().port,secure:true,
@@ -25,6 +27,7 @@ async function main(){
   await assert.rejects(()=>provider.send({kind:'account_activated',to:'owner@example.test',token:'must-not-be-accepted'}),/Mensagem de identidade inválida/u);
   assert.equal(await localNotificationProvider.send({kind:'account_activated',to:'owner@example.test'}),true,
     'local-only SMTP activation notifications do not require a public invite URL');
+  assert.equal(await e2eProvider.send({kind:'owner_invitation',to:'qa@example.test',token:'e2e-token-only-in-mail'}),true);
   assert.match(captured[0],/To: recipient@example\.test/iu);
   assert.match(captured[0],/^Subject: =\?UTF-8\?Q\?/imu);
   assert.match(captured[0].replace(/=\r\n/gu,''),/https:\/\/app\.example\.test\/#action=3Dpassword_recovery&token=3Dopaque-token-only-in-mail/iu);
@@ -37,7 +40,9 @@ async function main(){
     'activation confirmation contains no activation token, MFA code or password');
   assert.doesNotMatch(captured[4],/token=|action=|https:\/\//iu,
     'local-only activation notice contains no link or token');
- }finally{provider.close();localNotificationProvider.close();await new Promise(resolve=>server.close(resolve))}
+  assert.match(captured[5],/\[E2E\]/u);
+  assert.match(captured[5],/AMBIENTE E2E/u);
+ }finally{provider.close();localNotificationProvider.close();e2eProvider.close();await new Promise(resolve=>server.close(resolve))}
  console.log('SMTP local test-only transport: verify and password recovery delivery OK');
 }
 main().catch(error=>{console.error(error.message);process.exitCode=1});

@@ -25,10 +25,16 @@ async function appendProtectedDiagnostic(file, error, action) {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1 || (typeof process.getuid === 'function' && stat.uid !== process.getuid()) || (stat.mode & 0o077))
       throw new Error('SMTP diagnostic file is not private.');
-    await handle.write(`${JSON.stringify({ at: new Date().toISOString(), action, code: error?.code || null,
-      command: error?.command || null, responseCode: error?.responseCode || null,
-      response: error?.response || null, message: error?.message || null, stack: error?.stack || null,
-      causeCode: error?.cause?.code || null, causeMessage: error?.cause?.message || null, causeStack: error?.cause?.stack || null })}\n`);
+    const safeCodes = new Set(['EDNS','ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ETIMEDOUT','ECONNECTION','EAUTH','EENVELOPE','ESOCKET',
+      'SMTP_DNS_FAILED','SMTP_TCP_REFUSED','SMTP_TIMEOUT','SMTP_CONNECTION_FAILED','SMTP_TCP_FAILED','SMTP_STARTTLS_FAILED',
+      'SMTP_CERTIFICATE_FAILED','SMTP_AUTH_REJECTED','SMTP_SENDER_REJECTED','SMTP_RECIPIENT_REJECTED','SMTP_MESSAGE_REJECTED',
+      'SMTP_SUBMISSION_UNKNOWN','SMTP_TEST_FAILED']);
+    const safeCode = value => typeof value === 'string' && safeCodes.has(value.toUpperCase()) ? value.toUpperCase() : null;
+    const safeCommand = ['CONN', 'CONNECT', 'AUTH', 'EHLO', 'HELO', 'STARTTLS', 'MAIL FROM', 'RCPT TO', 'DATA', 'QUIT'].includes(error?.command)
+      ? error.command : null;
+    const responseCode = Number(error?.responseCode);
+    await handle.write(`${JSON.stringify({ at: new Date().toISOString(), action, code: safeCode(error?.code),
+      command: safeCommand, responseCode: responseCode >= 100 && responseCode <= 599 ? responseCode : null })}\n`);
     await handle.sync();
   } finally { await handle.close(); }
 }
@@ -124,10 +130,24 @@ function legacySettings(config) {
 }
 
 function createSmtpConfigurationService({ pool, secretProvider, configFile, existingConfig = null, audit = appendOperatorAudit,
+  target = 'official',
+  allowedRecipients = [],
   diagnosticFile = process.env.ROTAMOTO_SMTP_DIAGNOSTIC_LOG,
   resolveAddresses = resolvePublicSmtpAddresses, transportFactory = createSmtpTransport, mailProviderFactory = createSmtpMailProvider } = {}) {
   if (!pool || !secretProvider || typeof secretProvider.put !== 'function' || !path.isAbsolute(configFile || ''))
     throw new TypeError('SMTP setup requires a pool, protected secret provider and absolute private config path.');
+  const expectedTarget = target === 'official' ? { database: 'rotamoto', sessionRole: 'rotamoto_app' }
+    : target === 'e2e' ? { database: 'rotamoto_e2e', sessionRole: 'rotamoto_e2e_app' } : null;
+  if (!expectedTarget) throw new TypeError('SMTP setup target must be explicitly official or e2e.');
+  if (!Array.isArray(allowedRecipients) || allowedRecipients.some(value => !emailValid(value)) ||
+      target === 'e2e' && allowedRecipients.length === 0)
+    throw Object.assign(new TypeError('SMTP E2E requires a non-empty authorized-recipient allowlist.'), { code: 'ROTAMOTO_E2E_SMTP_ALLOWLIST_REQUIRED' });
+  const allowedRecipientSet = new Set(allowedRecipients.map(value => value.trim().toLowerCase()));
+  const environmentLabel = target === 'e2e' ? 'E2E' : null;
+  function assertRecipientAllowed(value) {
+    if (target === 'e2e' && (!emailValid(value) || !allowedRecipientSet.has(value.trim().toLowerCase())))
+      throw Object.assign(new Error('O destinatário não está autorizado para envios SMTP E2E.'), { code: 'SMTP_RECIPIENT_NOT_ALLOWED' });
+  }
   let queue = Promise.resolve();
   const legacy = legacySettings(existingConfig);
   const serialize = action => { const current = queue.then(action); queue = current.catch(() => {}); return current; };
@@ -143,7 +163,8 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
     const digest = crypto.createHash('sha256').update(capability, 'utf8').digest();
     try {
       const target = await pool.query('SELECT current_database() AS database,current_user AS role,session_user AS session_role');
-      if (target.rows[0]?.database !== 'rotamoto' || target.rows[0]?.role !== 'rotamoto_app' || target.rows[0]?.session_role !== 'rotamoto_app')
+      if (target.rows[0]?.database !== expectedTarget.database || target.rows[0]?.role !== 'rotamoto_app' ||
+          target.rows[0]?.session_role !== expectedTarget.sessionRole)
         throw Object.assign(new Error('Autorização temporária inválida ou expirada.'), { code: 'PROVISIONER_UNAUTHORIZED' });
       const active = await pool.query(`SELECT 1 FROM rotamoto.bootstrap_authorizations
         WHERE token_digest=$1 AND installation_scope='rotamoto' AND consumed_at IS NULL AND expires_at>now()`, [digest]);
@@ -176,6 +197,7 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
 
   async function validate(input) {
     const { settings } = await resolveSettings(input);
+    assertRecipientAllowed(settings.testRecipient);
     const addresses = await resolveAddresses(settings.host);
     return { valid: addresses.length > 0, provider: settings.provider, host: settings.host, port: settings.port,
       tlsMode: settings.tlsMode, authentication: 'password', oauthAvailable: false };
@@ -219,6 +241,7 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
   async function executeTest(input, requestId, recordAttempt, auditAction) {
     const resolved = await resolveSettings(input);
     const parsed = resolved.settings;
+    assertRecipientAllowed(parsed.testRecipient);
     try { await resolveAddresses(parsed.host); }
     catch (error) {
       const safe = safeSmtpError(error);
@@ -242,8 +265,9 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
         await temp.verify();
         const from = `${parsed.senderName.replace(/[\\"]/gu, '\\$&')} <${parsed.senderEmail}>`;
         submissionInFlight = true;
-        const result = await temp.sendMail({ from, to: parsed.testRecipient, subject: 'Teste do transporte de e-mail RotaMoto',
-          text: 'Esta mensagem confirma que o servidor SMTP aceitou o envio do teste. A entrega na caixa de entrada depende do provedor.' });
+        const result = await temp.sendMail({ from, to: parsed.testRecipient,
+          subject: `${environmentLabel ? `[${environmentLabel}] ` : ''}Teste do transporte de e-mail RotaMoto`,
+          text: `${environmentLabel ? `AMBIENTE ${environmentLabel} — mensagem de teste SMTP.\n\n` : ''}Esta mensagem confirma que o servidor SMTP aceitou o envio do teste. A entrega na caixa de entrada depende do provedor.` });
         const accepted = Array.isArray(result.accepted) && result.accepted.some(value => String(value).toLowerCase() === parsed.testRecipient.toLowerCase());
         if (!accepted) throw Object.assign(new Error('O servidor SMTP não aceitou o destinatário de teste.'), { code: 'EENVELOPE' });
         acceptedBySmtp = true;
@@ -303,7 +327,7 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
     if (!stored || !stored.publicBaseUrl) return null;
     const password = await secretProvider.get(stored.passwordRef, { name: SECRET_NAME, scope: SECRET_SCOPE });
     return mailProviderFactory({ host: stored.host, port: stored.port, secure: stored.tlsMode === 'tls',
-      requireTLS: stored.tlsMode === 'starttls', user: stored.username, password,
+      requireTLS: stored.tlsMode === 'starttls', user: stored.username, password, ...(environmentLabel ? { environmentLabel } : {}),
       from: `${stored.senderName.replace(/[\\"]/gu, '\\$&')} <${stored.senderEmail}>`, baseUrl: stored.publicBaseUrl, resolveAddresses });
   }
 
@@ -313,12 +337,14 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
     const password = await secretProvider.get(stored.passwordRef, { name: SECRET_NAME, scope: SECRET_SCOPE });
     return mailProviderFactory({ host: stored.host, port: stored.port, secure: stored.tlsMode === 'tls',
       requireTLS: stored.tlsMode === 'starttls', user: stored.username, password,
+      ...(environmentLabel ? { environmentLabel } : {}),
       from: `${stored.senderName.replace(/[\\"]/gu, '\\$&')} <${stored.senderEmail}>`,
       ...(stored.publicBaseUrl ? { baseUrl: stored.publicBaseUrl } : {}), resolveAddresses });
   }
 
   async function sendInvitation(message) {
     return serialize(async () => {
+      assertRecipientAllowed(message?.to);
       const activationNotice = message?.kind === 'account_activated';
       const provider = activationNotice ? await activationNotificationProvider() : await invitationProvider();
       if (!provider) throw Object.assign(new Error(activationNotice ? 'Notificações por e-mail não estão configuradas.' :
@@ -350,13 +376,15 @@ function createSmtpConfigurationService({ pool, secretProvider, configFile, exis
 
   async function status() {
     const stored = await loadStored();
-    if (stored?.disabled) return { configured: false, disabled: true, credentialStored: false, existingCredentialAvailable: false, oauthAvailable: false };
+    const environment = environmentLabel || 'official';
+    if (stored?.disabled) return { environment, restrictedRecipients: target === 'e2e', configured: false, disabled: true, credentialStored: false, existingCredentialAvailable: false, oauthAvailable: false };
     return stored ? { configured: true, transportConfigured: stored.lastTestStatus === 'accepted_by_smtp',
+      environment, restrictedRecipients: target === 'e2e',
       invitationLinksConfigured: Boolean(stored.publicBaseUrl), provider: stored.provider, host: stored.host, port: stored.port,
       tlsMode: stored.tlsMode, senderEmail: stored.senderEmail, senderName: stored.senderName, testRecipient: stored.senderEmail,
       publicBaseUrl: stored.publicBaseUrl || null,
       lastTestStatus: stored.lastTestStatus, lastTestAt: stored.lastTestAt, credentialStored: true, existingCredentialAvailable: false } :
-      { configured: false, ...(legacy ? { provider: legacy.provider, host: legacy.host, port: legacy.port,
+      { environment, restrictedRecipients: target === 'e2e', configured: false, ...(legacy ? { provider: legacy.provider, host: legacy.host, port: legacy.port,
         tlsMode: legacy.tlsMode, senderEmail: legacy.senderEmail, senderName: legacy.senderName, testRecipient: legacy.testRecipient,
         publicBaseUrl: legacy.publicBaseUrl || null } : {}), credentialStored: false,
         existingCredentialAvailable: Boolean(legacy && await secretProvider.get(legacy.passwordRef, { name: SECRET_NAME, scope: SECRET_SCOPE }).then(() => true, () => false)), oauthAvailable: false };

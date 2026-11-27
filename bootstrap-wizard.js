@@ -193,7 +193,6 @@
   }
 
   function smtpMarkup() {
-    if (diagnostics.target === 'e2e') return `<section class="bootstrap-form-step bootstrap-smtp-step"><div><h2>E-mail e notificações</h2><p>O ambiente E2E não habilita a configuração de SMTP externo. Assim, ele não envia mensagens reais durante o bootstrap de testes.</p></div><div class="bootstrap-callout"><strong>Continue com ativação local</strong><span>A validação de parâmetros e o teste SMTP não estão disponíveis pela API E2E. O titular poderá ativar a conta pelo link local de uso único depois da revisão. Nenhum e-mail será enviado.</span></div></section>`;
     const note = smtpDraft.provider === 'gmail'
       ? 'Use uma senha de app gerada na Conta Google com a verificação em duas etapas ativa. Não use a senha normal da conta.'
       : smtpDraft.provider === 'microsoft365'
@@ -202,7 +201,8 @@
     const statusKind = ['success', 'working', 'error', 'info'].includes(smtpStatus.state) ? smtpStatus.state : 'info';
     const required = localOnlyMode ? '' : 'required';
     const statusMessage = smtpStatus.message || (smtpConfigurationSaved ? 'Configuração de e-mail testada e protegida.' : 'O SMTP ainda não foi testado.');
-    return `<section class="bootstrap-form-step bootstrap-smtp-step"><div><h2>E-mail e notificações</h2><p>O transporte SMTP pode ser configurado agora, independentemente dos links de convite. Sem URL HTTPS pública, convites por e-mail permanecem bloqueados.</p></div>
+    return `<section class="bootstrap-form-step bootstrap-smtp-step"><div><h2>E-mail e notificações</h2><p>${diagnostics.target === 'e2e' ? 'O SMTP E2E é isolado do ambiente oficial. As configurações e credenciais ficam no keystore E2E; validar parâmetros não envia mensagem, mas testar o transporte envia um e-mail real ao destinatário informado.' : 'O transporte SMTP pode ser configurado agora, independentemente dos links de convite. Sem URL HTTPS pública, convites por e-mail permanecem bloqueados.'}</p></div>
+      ${diagnostics.target === 'e2e' ? '<div class="bootstrap-callout"><strong>AMBIENTE E2E isolado</strong><span>SMTP externo exige ativação explícita do operador e destinatário previamente autorizado no allowlist privado. O teste envia uma mensagem real identificada como E2E. A ativação local continua selecionada por padrão.</span></div>' : ''}
       ${diagnostics.checks.localOnlyBootstrapAvailable === true ? `<label class="bootstrap-check-label bootstrap-check-label--card"><input name="localOnlyMode" type="checkbox" ${localOnlyMode?'checked':''}><span><strong>Instalação local-only nesta máquina</strong><small>Não envia convite por e-mail. O link de uso único será aberto somente nesta origem loopback após a revisão. A rede local não terá acesso a esta etapa.</small></span></label>` : ''}
       <details class="bootstrap-smtp-configuration" data-smtp-configuration ${localOnlyMode?'':'open'}><summary><span>Configurar SMTP externo<small>Opcional para instalação local. Necessário para testes de envio e convites por e-mail.</small></span></summary><div class="bootstrap-smtp-configuration-content">
       <label class="bootstrap-field">Provedor<select name="smtpProvider" data-smtp-provider><option value="gmail" ${smtpDraft.provider==='gmail'?'selected':''}>Gmail</option><option value="microsoft365" ${smtpDraft.provider==='microsoft365'?'selected':''}>Outlook / Microsoft 365</option><option value="custom" ${smtpDraft.provider==='custom'?'selected':''}>SMTP personalizado</option></select></label>
@@ -237,7 +237,7 @@
   }
 
   async function loadBootstrapSmtpStatus() {
-    if (diagnostics.target === 'e2e' || smtpSetupStatusLoaded || currentStep !== 5 || !capability) return;
+    if (smtpSetupStatusLoaded || currentStep !== 5 || !capability) return;
     smtpSetupStatusLoaded = true;
     const revision = smtpEditRevision;
     try {
@@ -336,6 +336,10 @@
     const form = stage.querySelector('form');
     const invalid = invalidSmtpFields(form);
     if (invalid.length) return reportSmtpFieldErrors('test', invalid);
+    if (diagnostics.target === 'e2e') {
+      const confirmed = window.confirm(`AMBIENTE E2E: uma mensagem SMTP REAL será enviada para ${settings.testRecipient}. Somente destinatários previamente autorizados no allowlist privado são permitidos. Confirma o envio?`);
+      if (!confirmed) return;
+    }
     if (smtpRetryConfirmationRequired) {
       const confirmed = window.confirm('O resultado do teste anterior não foi confirmado por completo e a mensagem pode já ter sido enviada. Se continuar, uma nova mensagem real será enviada. Deseja iniciar outro teste?');
       if (!confirmed) return;
