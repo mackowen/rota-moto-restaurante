@@ -16,7 +16,11 @@ async function main() {
   assert.throws(() => validatePassword(`nul\0${'x'.repeat(12)}`), /12 e 1024/);
   assert.throws(() => validatePassword('x'.repeat(1025)), /12 e 1024/);
   assert.equal(normalizeEmail('  USER@Example.COM '), 'user@example.com');
+  assert.equal(normalizeEmail('user+qa@example.com'), 'user+qa@example.com');
   assert.throws(() => normalizeEmail('invalid'), error => error instanceof IdentityError && error.code === 'INVALID_INPUT');
+  assert.throws(() => normalizeEmail('CEO<ceo@victim.example(x).allowed.example>'),
+    error => error instanceof IdentityError && error.code === 'INVALID_INPUT',
+    'email input must be a single mailbox, not display-name/comment syntax that SMTP parsers can reinterpret');
   assert.throws(() => tokenDigest('not-a-random-token'), error => error.code === 'INVALID_TOKEN');
   assert.match(uuidV7(), /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
     'canonical IDs follow UUIDv7');

@@ -2,17 +2,23 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {createPool}=require('../backend/postgres/connection');
+const {hashPassword}=require('../backend/identity/passwords');
 const {resolveE2eTargets,assertConnectedIdentity,storedLoopbackCredential}=require('./e2e-support/guards');
 
 async function main(){
   assert.equal(process.env.NODE_ENV,'test');
   const targets=resolveE2eTargets(process.env);
-  const pool=createPool({connectionString:targets.runtime,password:storedLoopbackCredential('rotamoto_app',targets.database,targets.port||5432),max:1,connectionTimeoutMillis:3000});
-  const verifierPool=createPool({connectionString:targets.migrator,password:storedLoopbackCredential('rotamoto_migrator',targets.database,targets.port||5432),max:1,connectionTimeoutMillis:3000});
+  const database=targets.database||'rotamoto_e2e',runtimeUrl=new URL(targets.runtime);
+  runtimeUrl.username='rotamoto_e2e_app';
+  const pool=createPool({connectionString:runtimeUrl.toString(),password:storedLoopbackCredential('rotamoto_e2e_app',database,targets.port||5432),
+    options:'-c role=rotamoto_app',max:1,connectionTimeoutMillis:3000});
+  const verifierPool=createPool({connectionString:targets.migrator,password:storedLoopbackCredential('rotamoto_migrator',database,targets.port||5432),max:1,connectionTimeoutMillis:3000});
   const client=await pool.connect(),verifier=await verifierPool.connect();
   try{
-    await assertConnectedIdentity(client,{database:targets.database,role:'rotamoto_app',env:process.env});
-    await assertConnectedIdentity(verifier,{database:targets.database,role:'rotamoto_migrator',env:process.env});
+    const runtimeIdentity=(await client.query('SELECT session_user,current_user,current_database() AS database')).rows[0];
+    assert.deepEqual(runtimeIdentity,{session_user:'rotamoto_e2e_app',current_user:'rotamoto_app',database});
+    await assertConnectedIdentity(client,{database,role:'rotamoto_app',env:process.env});
+    await assertConnectedIdentity(verifier,{database,role:'rotamoto_migrator',env:process.env});
     await verifier.query('BEGIN READ ONLY');
     const prior=await verifier.query(`SELECT
       (SELECT count(*)::int FROM rotamoto.platform_administrators WHERE revoked_at IS NULL) AS active_grants,
@@ -37,15 +43,21 @@ async function main(){
     const company=crypto.randomUUID(),role=crypto.randomUUID(),user=crypto.randomUUID(),member=crypto.randomUUID();
     const request=crypto.randomBytes(32),capability=crypto.randomBytes(32),otherRequest=crypto.randomBytes(32);
     const email=`q-bootstrap-${crypto.randomUUID()}@example.invalid`;
-    const latchSet=await client.query("UPDATE rotamoto.installation_bootstrap SET completed_at=now(),request_digest=$1 WHERE singleton=true RETURNING encode(request_digest,'hex') AS digest",[request]);assert.equal(latchSet.rows[0]?.digest,request.toString('hex'),'test sets the synthetic installation latch inside its rollback transaction');
+    const latchSet=await client.query("UPDATE rotamoto.installation_bootstrap SET request_digest=$1 WHERE singleton=true AND completed_at IS NULL RETURNING encode(request_digest,'hex') AS digest",[request]);assert.equal(latchSet.rows[0]?.digest,request.toString('hex'),'test reserves the synthetic installation latch without completing it');
     await client.query("INSERT INTO rotamoto.bootstrap_authorizations(token_digest,installation_scope,expires_at,consumed_at) VALUES($1,'rotamoto',now()+interval '10 minutes',now())",[capability]);
-    await client.query("SELECT set_config('app.tenant_id',$1,true)",[company]);
-    await client.query("INSERT INTO rotamoto.companies(id,name,status) VALUES($1,'Q synthetic founder','provisioning')",[company]);
-    await client.query("INSERT INTO rotamoto.roles(id,company_id,role_key,display_name) VALUES($1,$2,'owner','Proprietário')",[role,company]);
-    await client.query("INSERT INTO rotamoto.role_permissions(company_id,role_id,permission_key,catalog_version) VALUES($1,$2,'company.manage',1)",[company,role]);
-    await client.query("INSERT INTO rotamoto.users(id,email) VALUES($1,$2)",[user,email]);
-    await client.query("INSERT INTO rotamoto.memberships(id,company_id,user_id,role_id,status) VALUES($1,$2,$3,$4,'invited')",[member,company,user,role]);
-    await client.query("INSERT INTO rotamoto.provisioning_requests(idempotency_key_digest,request_digest,company_id,user_id,delivery_status) VALUES($1,$2,$3,$4,'pending')",[request,crypto.randomBytes(32),company,user]);
+    const insertEligibleOwner=async({companyId,roleId,userId,membershipId,requestDigest,email:ownerEmail,label})=>{
+      await client.query("SELECT set_config('app.tenant_id',$1,true)",[companyId]);
+      await client.query("INSERT INTO rotamoto.companies(id,name,status) VALUES($1,$2,'active')",[companyId,`Q synthetic ${label}`]);
+      await client.query("INSERT INTO rotamoto.roles(id,company_id,role_key,display_name) VALUES($1,$2,'owner','Proprietário')",[roleId,companyId]);
+      await client.query("INSERT INTO rotamoto.role_permissions(company_id,role_id,permission_key,catalog_version) VALUES($1,$2,'company.manage',1)",[companyId,roleId]);
+      await client.query("INSERT INTO rotamoto.users(id,email,email_verified_at) VALUES($1,$2,now())",[userId,ownerEmail]);
+      await client.query("INSERT INTO rotamoto.credentials(user_id,password_phc,mfa_required,mfa_secret_ref) VALUES($1,$2,true,'local-v1:synthetic-founder-test')",
+        [userId,await hashPassword(`Synthetic-${crypto.randomBytes(24).toString('base64url')}`)]);
+      await client.query("INSERT INTO rotamoto.memberships(id,company_id,user_id,role_id,status) VALUES($1,$2,$3,$4,'active')",[membershipId,companyId,userId,roleId]);
+      await client.query("INSERT INTO rotamoto.provisioning_requests(idempotency_key_digest,request_digest,company_id,user_id,bootstrap_capability_digest,delivery_status) VALUES($1,$2,$3,$4,$5,'sent')",
+        [requestDigest,crypto.randomBytes(32),companyId,userId,capability]);
+    };
+    await insertEligibleOwner({companyId:company,roleId:role,userId:user,membershipId:member,requestDigest:request,email,label:'founder'});
     const inputCheck=await client.query("SELECT encode(request_digest,'hex') AS stored,encode($1::bytea,'hex') AS supplied FROM rotamoto.installation_bootstrap WHERE singleton=true",[request]);assert.equal(inputCheck.rows[0]?.stored,inputCheck.rows[0]?.supplied);
     const initial=await client.query('SELECT rotamoto.platform_admin_complete_initial_bootstrap($1,$2,$3,$4)::text AS user_id',[user,company,request,capability]);
     assert.equal(initial.rows[0].user_id,user,'only the owner in the authorized first provisioning request receives the global grant');
@@ -54,13 +66,8 @@ async function main(){
     const active=await client.query('SELECT count(*)::int AS n FROM rotamoto.platform_administrators WHERE revoked_at IS NULL AND grant_kind=\'founder_bootstrap\'');
     assert.equal(active.rows[0].n,1,'replay does not create a second global administrator');
     const secondCompany=crypto.randomUUID(),secondRole=crypto.randomUUID(),secondUser=crypto.randomUUID(),secondMembership=crypto.randomUUID();
-    await client.query("SELECT set_config('app.tenant_id',$1,true)",[secondCompany]);
-    await client.query("INSERT INTO rotamoto.companies(id,name,status) VALUES($1,'Q second owner','provisioning')",[secondCompany]);
-    await client.query("INSERT INTO rotamoto.roles(id,company_id,role_key,display_name) VALUES($1,$2,'owner','Proprietário')",[secondRole,secondCompany]);
-    await client.query("INSERT INTO rotamoto.role_permissions(company_id,role_id,permission_key,catalog_version) VALUES($1,$2,'company.manage',1)",[secondCompany,secondRole]);
-    await client.query("INSERT INTO rotamoto.users(id,email) VALUES($1,$2)",[secondUser,`q-second-${crypto.randomUUID()}@example.invalid`]);
-    await client.query("INSERT INTO rotamoto.memberships(id,company_id,user_id,role_id,status) VALUES($1,$2,$3,$4,'invited')",[secondMembership,secondCompany,secondUser,secondRole]);
-    await client.query("INSERT INTO rotamoto.provisioning_requests(idempotency_key_digest,request_digest,company_id,user_id,delivery_status) VALUES($1,$2,$3,$4,'pending')",[otherRequest,crypto.randomBytes(32),secondCompany,secondUser]);
+    await insertEligibleOwner({companyId:secondCompany,roleId:secondRole,userId:secondUser,membershipId:secondMembership,
+      requestDigest:otherRequest,email:`q-second-${crypto.randomUUID()}@example.invalid`,label:'second owner'});
     await client.query('SAVEPOINT second_owner_claim');
     await assert.rejects(client.query('SELECT rotamoto.platform_admin_complete_initial_bootstrap($1,$2,$3,$4)',[secondUser,secondCompany,otherRequest,capability]),error=>error.code==='55000',
       'a second eligible tenant owner cannot claim global administration');

@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const { domainToASCII } = require('node:url');
 const { deriveCsrfToken } = require('./csrf');
 const { hashPassword, verifyPassword } = require('./passwords');
 const { requireEmailProvider } = require('./email-provider');
@@ -31,8 +32,18 @@ class IdentityError extends Error {
 function normalizeEmail(value) {
   if (typeof value !== 'string') throw new IdentityError('INVALID_INPUT', 'Email inválido.');
   const email = value.trim().normalize('NFC').toLowerCase();
+  const separator = email.indexOf('@');
+  const localPart = separator > 0 ? email.slice(0, separator) : '';
+  const domain = separator > 0 ? email.slice(separator + 1) : '';
+  const localAtoms = localPart.split('.');
+  const asciiDomain = domainToASCII(domain);
+  const domainLabels = asciiDomain.split('.');
+  const validLocal = Buffer.byteLength(localPart, 'utf8') <= 64 && localAtoms.length > 0 &&
+    localAtoms.every(atom => /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+$/iu.test(atom));
+  const validDomain = Boolean(asciiDomain) && Buffer.byteLength(asciiDomain, 'ascii') <= 253 && domainLabels.length >= 2 &&
+    domainLabels.every(label => label.length >= 1 && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u.test(label));
   if (email.length < 3 || Buffer.byteLength(email, 'utf8') > 320 ||
-      /[\s\u0000-\u001f\u007f]/u.test(email) || !/^[^@]+@[^@.]+(?:\.[^@.]+)+$/u.test(email)) {
+      separator !== email.lastIndexOf('@') || !validLocal || !validDomain) {
     throw new IdentityError('INVALID_INPUT', 'Email inválido.');
   }
   return email;

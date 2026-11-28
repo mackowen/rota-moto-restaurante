@@ -149,13 +149,12 @@ async function main(){
   await rejected("SELECT rotamoto.platform_admin_set_user_disabled($1,true,'security_review')",[id],'42501');
   const enabled=await client.query("SELECT rotamoto.platform_admin_set_user_disabled('02550000-0000-4000-8000-000000000002',false,'owner_request') AS item");
   assert.equal(enabled.rows[0].item.disabled,false,'an authenticated global actor can re-enable a different user through the audited function');
-  const [companies,users,memberships,audit]=await Promise.all([
-   client.query('SELECT jsonb_array_length(rotamoto.platform_admin_list_companies())::int AS n'),
-   client.query("SELECT bool_or((item->>'platform_admin')::boolean) AS found FROM jsonb_array_elements(rotamoto.platform_admin_list_users()) item WHERE item->>'id'=$1",[id]),
-   client.query('SELECT jsonb_array_length(rotamoto.platform_admin_list_memberships())::int AS n'),
-   client.query("SELECT count(*)::int AS n FROM rotamoto.platform_admin_audit_log WHERE actor_kind='local_operator' AND resource_id=$1",[id])
-  ]);
-  assert.ok(companies.rows[0].n>=0);assert.equal(users.rows[0].found,true);assert.ok(memberships.rows[0].n>=0);assert.equal(audit.rows[0].n,1);
+  const inventory=await client.query(`SELECT
+   jsonb_array_length(rotamoto.platform_admin_list_companies())::int AS companies,
+   (SELECT bool_or((item->>'platform_admin')::boolean) FROM jsonb_array_elements(rotamoto.platform_admin_list_users()) item WHERE item->>'id'=$1) AS founder,
+   jsonb_array_length(rotamoto.platform_admin_list_memberships())::int AS memberships,
+   (SELECT count(*)::int FROM rotamoto.platform_admin_audit_log WHERE actor_kind='local_operator' AND resource_id=$1::uuid) AS audit_entries`,[id]);
+  assert.ok(inventory.rows[0].companies>=0);assert.equal(inventory.rows[0].founder,true);assert.ok(inventory.rows[0].memberships>=0);assert.equal(inventory.rows[0].audit_entries,1);
   const execute=await client.query("SELECT has_function_privilege('rotamoto_app','rotamoto.platform_admin_bootstrap_founder(text)','EXECUTE') AS allowed");assert.equal(execute.rows[0].allowed,false);
   await client.query('ROLLBACK');begun=false;
   process.stdout.write('platform admin PostgreSQL E2E: synthetic bootstrap/latch, audited read/disable/enable, self-disable denial and runtime grant boundary PASS (transaction rolled back)\n');

@@ -106,6 +106,10 @@ assert.deepEqual(plain(current.EXECUTION_EVENT_STATUS), plain(sibling.EXECUTION_
 assert.deepEqual(plain(current.WRITE_AUTHORITY), plain(sibling.WRITE_AUTHORITY), 'ownership/authorities devem coincidir');
 assert.deepEqual(plain(current.SYNC_ACK), plain(sibling.SYNC_ACK), 'vocabulário de ACK deve coincidir');
 assert.deepEqual(plain(current.ENTITY_SCHEMAS), plain(sibling.ENTITY_SCHEMAS), 'required fields e tipos compartilhados devem coincidir');
+for (const contract of [current, sibling]) {
+  assert.equal(contract.normalizeDeliveryStatus('EM ROTA', 'restaurante'), 'OUT_FOR_DELIVERY',
+    'o alias legado com espaço precisa ser canônico nos dois aplicativos');
+}
 assert.deepEqual(sortedKeys(current.ENTITY_SCHEMAS), ['Company', 'Delivery', 'DeliveryEvent', 'DeliveryProof', 'Driver', 'Earning', 'LocationPoint', 'Order', 'Route'].sort());
 assert.deepEqual(sortedKeys(current.STATUS), ['ACCEPTED', 'ARRIVED', 'ASSIGNED', 'CANCELLED', 'CREATED', 'DELIVERED', 'FAILED', 'OUT_FOR_DELIVERY', 'PICKED_UP', 'REDELIVERY', 'RETURNED'].sort());
 assert.equal(current.WRITE_AUTHORITY.Company, 'server', 'Company é server-owned e não é schema gravável pelo cliente');

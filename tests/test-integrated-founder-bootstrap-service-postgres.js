@@ -8,11 +8,13 @@ const {resolveE2eTargets,assertConnectedIdentity,storedLoopbackCredential}=requi
 
 function savepointPool(client){let n=0;const stack=[];return{async connect(){return{async query(sql,values){const normalized=sql.trim().toUpperCase();if(normalized==='BEGIN'){const name=`founder_bootstrap_${++n}`;stack.push(name);return client.query(`SAVEPOINT ${name}`)}if(normalized==='COMMIT'){const name=stack.pop();return client.query(`RELEASE SAVEPOINT ${name}`)}if(normalized==='ROLLBACK'){const name=stack.pop();await client.query(`ROLLBACK TO SAVEPOINT ${name}`);return client.query(`RELEASE SAVEPOINT ${name}`)}return client.query(sql,values)},release(){}}}}}
 async function main(){
- assert.equal(process.env.NODE_ENV,'test');const targets=resolveE2eTargets(process.env),pool=createPool({connectionString:targets.runtime,password:storedLoopbackCredential('rotamoto_app',targets.database,targets.port||5432),max:1,connectionTimeoutMillis:3000}),verifierPool=createPool({connectionString:targets.migrator,password:storedLoopbackCredential('rotamoto_migrator',targets.database,targets.port||5432),max:1,connectionTimeoutMillis:3000});
+ assert.equal(process.env.NODE_ENV,'test');const targets=resolveE2eTargets(process.env),database=targets.database||'rotamoto_e2e',runtimeUrl=new URL(targets.runtime);runtimeUrl.username='rotamoto_e2e_app';const pool=createPool({connectionString:runtimeUrl.toString(),password:storedLoopbackCredential('rotamoto_e2e_app',database,targets.port||5432),options:'-c role=rotamoto_app',max:1,connectionTimeoutMillis:3000}),verifierPool=createPool({connectionString:targets.migrator,password:storedLoopbackCredential('rotamoto_migrator',database,targets.port||5432),max:1,connectionTimeoutMillis:3000});
  const client=await pool.connect(),verifier=await verifierPool.connect();let outer=false;
  try{
-  await assertConnectedIdentity(client,{database:targets.database,role:'rotamoto_app',env:process.env});
-  await assertConnectedIdentity(verifier,{database:targets.database,role:'rotamoto_migrator',env:process.env});
+  const runtimeIdentity=(await client.query('SELECT session_user,current_user,current_database() AS database')).rows[0];
+  assert.deepEqual(runtimeIdentity,{session_user:'rotamoto_e2e_app',current_user:'rotamoto_app',database});
+  await assertConnectedIdentity(client,{database,role:'rotamoto_app',env:process.env});
+  await assertConnectedIdentity(verifier,{database,role:'rotamoto_migrator',env:process.env});
   await verifier.query('BEGIN READ ONLY');
   const prior=await verifier.query(`SELECT
    (SELECT count(*)::int FROM rotamoto.platform_administrators WHERE revoked_at IS NULL) AS active_grants,
@@ -44,17 +46,20 @@ async function main(){
   const first=await bootstrapService.provisionInitialOwner(firstRequest);
   assert.equal(first.delivery,'sent');assert.equal(first.replayed,false);
   const grant=await client.query("SELECT grant_kind FROM rotamoto.platform_administrators WHERE user_id=$1 AND revoked_at IS NULL",[first.userId]);
-  assert.equal(grant.rows[0]?.grant_kind,'founder_bootstrap','first bootstrap owner receives exactly the global founder grant');
+  assert.equal(grant.rowCount,0,'an invitation delivery alone cannot grant global administration before owner activation and confirmed MFA');
+  const reserved=await client.query('SELECT completed_at IS NULL AS pending,request_digest=$1 AS request_matches FROM rotamoto.installation_bootstrap WHERE singleton=true',[crypto.createHash('sha256').update(firstRequest.idempotencyKey,'utf8').digest()]);
+  assert.equal(reserved.rows[0]?.pending,true,'initial installation remains pending until owner activation and MFA');
+  assert.equal(reserved.rows[0]?.request_matches,true,'the authorized provisioning request owns the installation reservation');
   const replay=await bootstrapService.provisionInitialOwner(firstRequest);assert.equal(replay.replayed,true);
   assert.equal(deliveries.length,1,'repeated bootstrap does not send another invitation or create another founder');
   const regularService=createIdentityService({pool:identityPool,emailProvider,authorizeProvisioner:async()=>({actorRef:'test:tenant-provisioner'})});
   const second=await regularService.provisionInitialOwner({companyName:'Q second company',email:`q-second-${crypto.randomUUID()}@example.invalid`,idempotencyKey:`tenant-${crypto.randomUUID()}`});
   assert.equal(second.delivery,'sent');
   const admins=await client.query('SELECT count(*)::int AS n,bool_and(user_id=$1) AS first_only FROM rotamoto.platform_administrators WHERE revoked_at IS NULL',[first.userId]);
-  assert.equal(admins.rows[0].n,1,'a later company owner is not auto-elevated');assert.equal(admins.rows[0].first_only,true);
+  assert.equal(admins.rows[0].n,0,'neither an unactivated first owner nor a later company owner is auto-elevated');
   assert.equal(deliveries.length,2);
   await client.query('ROLLBACK');outer=false;
-  process.stdout.write('integrated founder bootstrap service E2E: first owner grant in provisioning transaction, idempotent retry and second owner without global privilege PASS (outer transaction rolled back)\n');
+  process.stdout.write('integrated founder bootstrap service E2E: authorized invitation delivery, idempotent retry, no premature global grant and second owner without global privilege PASS (outer transaction rolled back)\n');
  }finally{if(outer)await client.query('ROLLBACK').catch(()=>{});client.release();verifier.release();await pool.end();await verifierPool.end()}
 }
 main().catch(error=>{process.stderr.write(`integrated founder bootstrap service E2E FAIL: ${error.code||'ERROR'} ${error.message}\n`);process.exitCode=1});
