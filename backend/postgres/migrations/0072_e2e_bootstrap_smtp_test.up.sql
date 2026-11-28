@@ -30,4 +30,4 @@ BEGIN
   RETURN inserted=1;
 END $$;
 REVOKE ALL ON FUNCTION rotamoto.platform_admin_record_bootstrap_smtp_test(bytea,uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION rotamoto.platform_admin_record_bootstrap_smtp_test(bytea,uuid) TO rotamoto_app, rotamoto_e2e_app;
+GRANT EXECUTE ON FUNCTION rotamoto.platform_admin_record_bootstrap_smtp_test(bytea,uuid) TO rotamoto_app;

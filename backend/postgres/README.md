@@ -51,6 +51,13 @@ creates nor drops databases, changes PostgreSQL roles, or provisions E2E
 fixtures. `--e2e` never enables `down`. The isolated database's eventual
 teardown remains a separate, explicitly authorized administrative operation.
 
+The bootstrap SMTP test budget function validates the exact runtime-role and
+database pair in migration `0072`. Migration `0073` grants `EXECUTE` to the
+isolated `rotamoto_e2e_app` role; it is additive so the already-applied `0072`
+checksum stays unchanged. Apply it through the migration CLI to both the
+official and E2E databases. Never edit the migration ledger to reconcile a
+checksum difference.
+
 ### Authenticated E2E fixture lifecycle
 
 `tests/e2e-support/fixture-lifecycle.js` is an integration-test-only harness;
